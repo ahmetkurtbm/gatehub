@@ -43,6 +43,16 @@ npm run dev            # http://localhost:3000
 **Yedekleme:** Kalıcı veri yalnızca yerel veritabanındadır. Gerekirse
 `docker compose exec db pg_dump -U gatehub gatehub > yedek.sql` ile alınır.
 
+## Güvenlik ve sınırlar
+
+- Giriş: IP başına dakikada 5 deneme. Bir e-posta için 10 başarısız denemeden sonra 15 dakika kilit (doğru parola da reddedilir). Kayıt IP başına saatte 5, doğrulama e-postası saatte 3.
+- Parola değiştirmede mevcut parola önce doğrulanır, kullanıcı başına 15 dakikada 10 deneme hakkı vardır; son 5 parola tekrar kullanılamaz.
+- Herkese açık demo hesabı yönetici yetkilidir ama yıkıcı işlemlere kapalıdır (parola değiştirme, hesap silme, iki adımlı doğrulama, başkası adına işlem). Yönetici sayfasında diğer kullanıcıların e-postaları maskelenir.
+- Kendi sunucunda bir ters vekil arkasındaysan `TRUSTED_PROXIES` ayarla. Demo modunda sayaçlar bellek içi veritabanındadır; sunucusuz ortamda her örnek ayrı sayar.
+- **Yük testi:** darboğaz parola hash'idir (scrypt): tek süreçte yaklaşık 28 giriş/sn. 64 eşzamanlı girişte gecikme ortalama 2,2 sn, en yavaş %1'lik dilim 3,6 sn, hata çıkmaz. Sağlık ucu yaklaşık 1700 istek/sn verir. Hız sınırına takılan istekler ucuz reddedilir (yaklaşık 250 istek/sn). 1000 hesap açıldıktan sonra bellek yaklaşık 600 MB'ta sabit kaldı.
+
+Ölçümler yerel bir dizüstü bilgisayarda, tek süreçli üretim derlemesiyle ve demo moduyla `autocannon` kullanılarak alındı; kabaca fikir verir, canlı ortam rakamı değildir.
+
 ## Teknoloji Yığını
 
 | Katman | Teknoloji |
