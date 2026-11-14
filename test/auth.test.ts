@@ -50,10 +50,14 @@ async function newUser() {
   return { id: user.id, email };
 }
 
-async function signIn(email: string, password = PASSWORD) {
+async function sessionCookie(email: string, password = PASSWORD) {
   const response = await post("/sign-in/email", { email, password });
   expect(response.status).toBe(200);
-  const cookie = response.headers.getSetCookie().map((value) => value.split(";")[0]).join("; ");
+  return response.headers.getSetCookie().map((value) => value.split(";")[0]).join("; ");
+}
+
+async function signIn(email: string, password = PASSWORD) {
+  const cookie = await sessionCookie(email, password);
   requestHeaders.current = new Headers({ cookie, origin: "http://localhost:3000" });
 }
 
@@ -103,6 +107,93 @@ describe("kayıt ve giriş", () => {
   });
 });
 
+describe("demo hesabı koruması", () => {
+  const blocked: [string, Record<string, unknown>][] = [
+    ["/change-password", { currentPassword: DEMO_ACCOUNT.password, newPassword: "YeniGucluParola123" }],
+    ["/delete-user", { password: DEMO_ACCOUNT.password }],
+    ["/two-factor/enable", { password: DEMO_ACCOUNT.password }],
+    ["/two-factor/disable", { password: DEMO_ACCOUNT.password }],
+    ["/admin/impersonate-user", { userId: "x" }],
+    ["/admin/set-role", { userId: "x", role: "admin" }],
+    ["/admin/ban-user", { userId: "x" }],
+    ["/admin/remove-user", { userId: "x" }],
+    ["/admin/set-user-password", { userId: "x", newPassword: "YeniGucluParola123" }],
+  ];
+
+  it.each(blocked)("demo kullanıcı için %s reddedilir", async (path, body) => {
+    const cookie = await sessionCookie(DEMO_ACCOUNT.email, DEMO_ACCOUNT.password);
+    const response = await post(path, body, { cookie });
+    expect(response.status).toBe(403);
+    expect(((await response.json()) as { message: string }).message).toContain("demo hesabında kapalı");
+  });
+
+  it("demo kullanıcı parola değiştirme uç noktasından da geçemez", async () => {
+    await signIn(DEMO_ACCOUNT.email, DEMO_ACCOUNT.password);
+    const response = await changePassword(new Request("http://localhost:3000/x", { method: "POST", body: JSON.stringify({ currentPassword: DEMO_ACCOUNT.password, newPassword: "YeniGucluParola123" }) }));
+    expect(response.status).toBe(403);
+  });
+
+  it("diğer kullanıcılar aynı yolları kullanmaya devam eder", async () => {
+    const { email } = await newUser();
+    const cookie = await sessionCookie(email);
+    const response = await post("/two-factor/enable", { password: PASSWORD }, { cookie });
+    expect(response.status).toBe(200);
+  });
+});
+
+describe("hesap bazlı kilit", () => {
+  const wrong = (email: string) => post("/sign-in/email", { email, password: "YanlisParola12345" });
+
+  it("10 hatalı denemeden sonra doğru parolayı da reddeder, diğer hesabı etkilemez", async () => {
+    const [victim, other] = [await newUser(), await newUser()];
+    for (let attempt = 0; attempt < 10; attempt++) expect((await wrong(victim.email)).status).toBe(401);
+
+    expect((await post("/sign-in/email", { email: victim.email, password: PASSWORD })).status).toBe(429);
+    expect((await wrong(victim.email)).status).toBe(429);
+    expect((await post("/sign-in/email", { email: other.email, password: PASSWORD })).status).toBe(200);
+  });
+
+  it("başarılı giriş sayacı sıfırlar", async () => {
+    const { email } = await newUser();
+    for (let attempt = 0; attempt < 9; attempt++) await wrong(email);
+    expect((await post("/sign-in/email", { email, password: PASSWORD })).status).toBe(200);
+    for (let attempt = 0; attempt < 9; attempt++) expect((await wrong(email)).status).toBe(401);
+    expect((await post("/sign-in/email", { email, password: PASSWORD })).status).toBe(200);
+  });
+
+  it("süre dolunca kilit kalkar", async () => {
+    const { email } = await newUser();
+    for (let attempt = 0; attempt < 10; attempt++) await wrong(email);
+    await query(`update "rateLimit" set "lastRequest" = $1 where "key" = $2`, [Date.now() - 16 * 60 * 1000, `login-failures:${email}`]);
+    expect((await post("/sign-in/email", { email, password: PASSWORD })).status).toBe(200);
+  });
+
+  it("demo hesabı kilitlenmez", async () => {
+    for (let attempt = 0; attempt < 12; attempt++) await wrong(DEMO_ACCOUNT.email);
+    expect((await post("/sign-in/email", { email: DEMO_ACCOUNT.email, password: DEMO_ACCOUNT.password })).status).toBe(200);
+  });
+});
+
+describe("hız sınırı kuralları", () => {
+  it("kayıt IP başına saatte 5 ile sınırlıdır", async () => {
+    const headers = { "x-forwarded-for": "198.51.100.20" };
+    const statuses: number[] = [];
+    for (let attempt = 0; attempt < 6; attempt++) {
+      statuses.push((await post("/sign-up/email", { email: `sinir${++counter}@test.dev`, password: PASSWORD, name: "Test" }, headers)).status);
+    }
+    expect(statuses.slice(0, 5)).toEqual([200, 200, 200, 200, 200]);
+    expect(statuses[5]).toBe(429);
+  });
+
+  it("doğrulama e-postası IP başına saatte 3 ile sınırlıdır", async () => {
+    const headers = { "x-forwarded-for": "198.51.100.21" };
+    const statuses: number[] = [];
+    for (let attempt = 0; attempt < 4; attempt++) statuses.push((await post("/send-verification-email", { email: "yok@test.dev" }, headers)).status);
+    expect(statuses[3]).toBe(429);
+    expect(statuses.slice(0, 3)).not.toContain(429);
+  });
+});
+
 describe("parola geçmişi", () => {
   it("mevcut parolanın tekrarını reddeder, yenisini kabul eder", async () => {
     const { id } = await newUser();
@@ -129,6 +220,33 @@ describe("parola geçmişi", () => {
     const reused = await change("YeniGucluParola123", PASSWORD);
     expect(reused.status).toBe(400);
     expect(((await reused.json()) as { error: string }).error).toContain("Son 5 parolandan");
+  });
+
+  it("mevcut parola yanlışsa geçmiş kontrolüne geçmeden genel hata döner", async () => {
+    const { email } = await newUser();
+    await signIn(email);
+    const change = (currentPassword: string, newPassword: string) =>
+      changePassword(new Request("http://localhost:3000/api/security/change-password", { method: "POST", body: JSON.stringify({ currentPassword, newPassword }) }));
+
+    // Yeni parola mevcut parolayla aynı: yanlış mevcut parolayla bu bilgi sızmamalı.
+    const wrong = await change("YanlisParola12345", PASSWORD);
+    expect(wrong.status).toBe(400);
+    expect(((await wrong.json()) as { error: string }).error).not.toContain("Son 5 parolandan");
+
+    const right = await change(PASSWORD, PASSWORD);
+    expect(((await right.json()) as { error: string }).error).toContain("Son 5 parolandan");
+  });
+
+  it("kullanıcı başına 15 dakikada 10 denemeye izin verir", async () => {
+    const { email } = await newUser();
+    await signIn(email);
+    const statuses: number[] = [];
+    for (let attempt = 0; attempt < 12; attempt++) {
+      const response = await changePassword(new Request("http://localhost:3000/api/security/change-password", { method: "POST", body: JSON.stringify({ currentPassword: "YanlisParola12345", newPassword: "YeniGucluParola123" }) }));
+      statuses.push(response.status);
+    }
+    expect(statuses.slice(0, 10).every((status) => status === 400)).toBe(true);
+    expect(statuses.slice(10)).toEqual([429, 429]);
   });
 
   it("oturum yoksa parola değiştirmez", async () => {

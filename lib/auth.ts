@@ -1,10 +1,11 @@
 import "server-only";
 
 import { oauthProvider } from "@better-auth/oauth-provider";
-import { APIError, createAuthMiddleware } from "better-auth/api";
+import { APIError, createAuthMiddleware, getSessionFromCtx } from "better-auth/api";
 import { betterAuth } from "better-auth";
 import { nextCookies } from "better-auth/next-js";
 import { admin, jwt, twoFactor } from "better-auth/plugins";
+import { DEMO_BLOCKED_MESSAGE, DEMO_BLOCKED_PATHS, assertLoginNotLocked, isDemoAccount, recordLoginFailure, resetLoginFailures } from "@/lib/account-guard";
 import { recordAudit } from "@/lib/audit";
 import { registerLoginDevice } from "@/lib/device-security";
 import { sendPasswordResetEmail, sendVerificationEmail } from "@/lib/email";
@@ -22,6 +23,9 @@ const adminUserIds = (process.env.ADMIN_USER_IDS ?? "")
 
 const trustedOrigins = (process.env.TRUSTED_ORIGINS ?? "http://localhost:3000,http://localhost:3001")
   .split(",").map((origin) => origin.trim()).filter(Boolean);
+
+// Comma-separated proxy IPs/CIDRs whose X-Forwarded-For entries are skipped when finding the client IP.
+const trustedProxies = (process.env.TRUSTED_PROXIES ?? "").split(",").map((proxy) => proxy.trim()).filter(Boolean);
 
 function authSecret() {
   const secret = process.env.BETTER_AUTH_SECRET;
@@ -102,7 +106,8 @@ export const auth = betterAuth({
     max: 100,
     customRules: {
       "/sign-in/email": { window: 60, max: 5 },
-      "/sign-up/email": { window: 300, max: 5 },
+      "/sign-up/email": { window: 3600, max: 5 },
+      "/send-verification-email": { window: 3600, max: 3 },
       "/request-password-reset": { window: 300, max: 3 },
       "/reset-password": { window: 300, max: 5 },
     },
@@ -110,6 +115,7 @@ export const auth = betterAuth({
   advanced: {
     useSecureCookies: process.env.NODE_ENV === "production",
     cookiePrefix: "gatehub",
+    ...(trustedProxies.length > 0 ? { ipAddress: { trustedProxies } } : {}),
   },
   databaseHooks: {
     session: {
@@ -122,6 +128,14 @@ export const auth = betterAuth({
   },
   hooks: {
     before: createAuthMiddleware(async (ctx) => {
+      if (isDemoMode() && DEMO_BLOCKED_PATHS.includes(ctx.path)) {
+        const session = await getSessionFromCtx(ctx);
+        if (isDemoAccount(session?.user.email)) throw new APIError("FORBIDDEN", { message: DEMO_BLOCKED_MESSAGE });
+      }
+      if (ctx.path === "/sign-in/email") {
+        const email = (ctx.body as { email?: unknown } | undefined)?.email;
+        if (typeof email === "string") await assertLoginNotLocked(email);
+      }
       if (["/sign-up/email", "/reset-password", "/change-password", "/set-password"].includes(ctx.path)) {
         const body = ctx.body as Record<string, unknown> | undefined;
         assertStrongPassword(body?.password ?? body?.newPassword);
@@ -138,6 +152,15 @@ export const auth = betterAuth({
       }
     }),
     after: createAuthMiddleware(async (ctx) => {
+      if (ctx.path === "/sign-in/email") {
+        const email = (ctx.body as { email?: unknown } | undefined)?.email;
+        const failure = ctx.context.returned;
+        if (typeof email === "string") {
+          // Only wrong credentials count; e.g. an unverified email (403) does not.
+          if (failure instanceof APIError) { if (failure.statusCode === 401) await recordLoginFailure(email); }
+          else await resetLoginFailures(email);
+        }
+      }
       const actionByPath: Record<string, string> = {
         "/sign-in/email": "auth.login.email",
         "/sign-in/social": "auth.login.social",

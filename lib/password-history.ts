@@ -4,6 +4,11 @@ import { verifyPassword } from "better-auth/crypto";
 import { APIError } from "better-auth/api";
 import { query } from "@/lib/db";
 
+export async function verifyCurrentPassword(userId: string, password: string) {
+  const [account] = await query<{ password: string | null }>(`select "password" from "account" where "userId" = $1 and "providerId" = 'credential' limit 1`, [userId]);
+  if (!account?.password || !(await verifyPassword({ hash: account.password, password }))) throw new APIError("BAD_REQUEST", { message: "Mevcut parola doğru değil." });
+}
+
 export async function assertPasswordNotReused(userId: string, newPassword: string) {
   const [[account], history] = await Promise.all([
     query<{ password: string | null }>(`select "password" from "account" where "userId" = $1 and "providerId" = 'credential' limit 1`, [userId]),
