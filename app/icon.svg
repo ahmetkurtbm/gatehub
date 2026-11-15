@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="GateHub">
+  <rect width="512" height="512" rx="112" fill="#14285a"/>
+  <path d="M256 76 396 128V246C396 338 334 400 256 440 178 400 116 338 116 246V128Z" fill="#ffffff" stroke="#ffffff" stroke-width="12" stroke-linejoin="round"/>
+  <circle cx="256" cy="226" r="34" fill="#14285a"/>
+  <path d="M238 246h36l14 84h-64Z" fill="#14285a" stroke="#14285a" stroke-width="8" stroke-linejoin="round"/>
+</svg>
