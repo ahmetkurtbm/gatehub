@@ -30,7 +30,7 @@ time, .tabular { font-variant-numeric: tabular-nums; }
 .scope-list svg { flex: none; color: var(--green); }
 
 /* Uygulamalar */
-.apps-layout { display: grid; grid-template-columns: minmax(0, 1fr) clamp(320px, 26vw, 440px); align-items: start; gap: 20px; }
+.apps-layout { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); align-items: start; gap: 20px; }
 .client-editor { flex-basis: 100%; padding: 16px; border-radius: var(--radius); background: var(--fill); }
 .secret { display: grid; gap: 6px; padding: 14px; border: 1px solid var(--green); border-radius: var(--radius); font-size: 14px; }
 .secret small { color: var(--text-muted); font-size: 13px; }
