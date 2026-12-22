@@ -579,3 +579,68 @@ describe("yardımcılar", () => {
     logged.mockRestore();
   });
 });
+
+describe("bağlı projeye giriş", () => {
+  const CALLBACK = "https://gate.test/gate/callback";
+
+  /** Bir projenin yaptığı gibi baştan sona giriş yapar: izin adresi → giriş → onay → kod → jetonlar. */
+  async function signInToApp(user: { id: string; email: string }) {
+    await signIn(user.email);
+    const client = await auth.api.createOAuthClient({
+      headers: requestHeaders.current,
+      body: { client_name: "gate", redirect_uris: [CALLBACK], token_endpoint_auth_method: "client_secret_basic", scope: "openid profile email" },
+    });
+    const verifier = "v".repeat(64);
+    const search = new URLSearchParams({
+      response_type: "code", client_id: client.client_id, redirect_uri: CALLBACK, scope: "openid profile email", state: "durum", nonce: "tek",
+      code_challenge: createHash("sha256").update(verifier).digest("base64url"), code_challenge_method: "S256",
+    });
+    const authorize = await auth.handler(new Request(`${BASE}/oauth2/authorize?${search}`, { headers: { "x-forwarded-for": uniqueIp() } }));
+    const loginQuery = new URL(authorize.headers.get("location")!, BASE).search.slice(1);
+
+    const login = await post("/sign-in/email", { email: user.email, password: PASSWORD, oauth_query: loginQuery });
+    const cookie = login.headers.getSetCookie().map((value) => value.split(";")[0]).join("; ");
+    const { url: consentUrl } = (await login.json()) as { url: string };
+    const consent = await post("/oauth2/consent", { accept: true, oauth_query: new URL(consentUrl, BASE).search.slice(1) }, { cookie });
+    const { url: callbackUrl } = (await consent.json()) as { url: string };
+    const code = new URL(callbackUrl).searchParams.get("code")!;
+
+    const response = await auth.handler(new Request(`${BASE}/oauth2/token`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/x-www-form-urlencoded", "x-forwarded-for": uniqueIp(),
+        authorization: `Basic ${Buffer.from(`${client.client_id}:${client.client_secret}`).toString("base64")}`,
+      },
+      body: new URLSearchParams({ grant_type: "authorization_code", code, redirect_uri: CALLBACK, code_verifier: verifier }),
+    }));
+    expect(response.status).toBe(200);
+    return (await response.json()) as { access_token: string; id_token: string; expires_in: number };
+  }
+
+  const userInfo = (token: string) =>
+    auth.handler(new Request(`${BASE}/oauth2/userinfo`, { headers: { authorization: `Bearer ${token}`, "x-forwarded-for": uniqueIp() } }));
+  const claimsOf = (idToken: string) => JSON.parse(Buffer.from(idToken.split(".")[1], "base64url").toString()) as Record<string, unknown>;
+
+  it("rolü bildirir ve rol değişince yenisini söyler", async () => {
+    const user = await newUser();
+    const tokens = await signInToApp(user);
+    expect(claimsOf(tokens.id_token)).toMatchObject({ sub: user.id, email: user.email, role: "user", nonce: "tek" });
+    expect(tokens.expires_in).toBe(8 * 60 * 60);
+
+    await query(`update "user" set "role" = 'admin' where "id" = $1`, [user.id]);
+    expect(await (await userInfo(tokens.access_token)).json()).toMatchObject({ sub: user.id, role: "admin" });
+  });
+
+  it("oturumu kapanan ya da engellenen kişiyi reddeder", async () => {
+    const first = await newUser();
+    const closed = await signInToApp(first);
+    expect((await userInfo(closed.access_token)).status).toBe(200);
+    await query(`delete from "session" where "userId" = $1`, [first.id]);
+    expect((await userInfo(closed.access_token)).status).toBe(401);
+
+    const second = await newUser();
+    const banned = await signInToApp(second);
+    await query(`update "user" set "banned" = true where "id" = $1`, [second.id]);
+    expect((await userInfo(banned.access_token)).status).toBe(401);
+  });
+});

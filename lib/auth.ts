@@ -236,6 +236,16 @@ export const auth = betterAuth({
         shouldRedirect: () => true,
       },
       scopes: ["openid", "profile", "email", "offline_access"],
+      // Bağlı projelerin oturumu kadar (8 saat): bu anahtarla yalnızca aşağıdaki kontrol yapılabilir.
+      accessTokenExpiresIn: 8 * 60 * 60,
+      // Bağlı projenin bütün kullanıcıları tek sunucu adresinden sorulur; varsayılan sınır (60) az gelir.
+      rateLimit: { token: { window: 60, max: 100 }, userinfo: { window: 60, max: 1000 } },
+      customIdTokenClaims: ({ user }) => ({ role: roleOf(user) }),
+      // gate birkaç dakikada bir sorar; oturumu kapanan ya da engellenen kişi burada reddedilir.
+      customUserInfoClaims: ({ user, jwt }) => {
+        if (!jwt.sid || user.banned) throw new APIError("UNAUTHORIZED", { error: "invalid_token", error_description: "session ended" });
+        return { role: roleOf(user) };
+      },
       pairwiseSecret: authSecret(),
       silenceWarnings: { oauthAuthServerConfig: true },
     }),
@@ -244,6 +254,11 @@ export const auth = betterAuth({
 });
 
 export type Session = typeof auth.$Infer.Session;
+
+/** Bağlı projelere giden rol. */
+function roleOf(user: { id: string; role?: unknown }) {
+  return isAdminUser({ id: user.id, role: typeof user.role === "string" ? user.role : null }) ? "admin" : "user";
+}
 
 export function isAdminUser(user: { id: string; role?: string | null }) {
   return user.role === "admin" || adminUserIds.includes(user.id);
