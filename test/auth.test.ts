@@ -19,6 +19,7 @@ import { DELETE as revokeConsent } from "@/app/api/permissions/[id]/route";
 import { POST as changePassword } from "@/app/api/security/change-password/route";
 import { recordAudit } from "@/lib/audit";
 import { auth, isAdminUser } from "@/lib/auth";
+import { socialErrorMessage } from "@/lib/auth-errors";
 import { DEMO_ACCOUNT, parseList, query } from "@/lib/db";
 import { registerLoginDevice } from "@/lib/device-security";
 import { sendNewDeviceAlert } from "@/lib/email";
@@ -104,6 +105,62 @@ describe("kayıt ve giriş", () => {
       statuses.push((await post("/sign-in/email", { email, password: "YanlisParola12345" }, headers)).status);
     }
     expect(statuses).toContain(429);
+  });
+});
+
+describe("hesap: GitHub ile giriş", () => {
+  /** GitHub'ın üç ucunu taklit eder ve giriş akışını baştan sona yürütür. */
+  async function githubSignIn(id: number, email: string, verified: boolean) {
+    const start = await post("/sign-in/social", { provider: "github", callbackURL: "/dashboard", errorCallbackURL: "/login" });
+    const { url } = (await start.json()) as { url: string };
+    const cookie = start.headers.getSetCookie().map((value) => value.split(";")[0]).join("; ");
+    const replies: Record<string, unknown> = {
+      "https://github.com/login/oauth/access_token": { access_token: "test", token_type: "bearer", scope: "read:user,user:email" },
+      "https://api.github.com/user": { id, login: "test", name: "Test", email: null, avatar_url: "https://example.com/a.png" },
+      "https://api.github.com/user/emails": [{ email, primary: true, verified }],
+    };
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const target = String(input instanceof Request ? input.url : input);
+      if (!(target in replies)) throw new Error(`Beklenmeyen istek: ${target}`);
+      return Response.json(replies[target]);
+    });
+    try {
+      const state = new URL(url).searchParams.get("state");
+      const response = await auth.handler(new Request(`${BASE}/callback/github?code=test&state=${state}`, { headers: { cookie, "x-forwarded-for": uniqueIp() } }));
+      return { url, location: response.headers.get("location") };
+    } finally {
+      fetchMock.mockRestore();
+    }
+  }
+
+  const githubAccounts = (email: string) =>
+    query(`select a."accountId" from "account" a join "user" u on u."id" = a."userId" where u."email" = $1 and a."providerId" = 'github'`, [email]);
+
+  it("yeni kullanıcıya hesap açar", async () => {
+    const { url, location } = await githubSignIn(1001, "yeni-github@test.dev", true);
+    expect(new URL(url).searchParams.get("redirect_uri")).toBe(`${BASE}/callback/github`);
+    expect(location).toBe("/dashboard");
+    expect(await githubAccounts("yeni-github@test.dev")).toEqual([{ accountId: "1001" }]);
+  });
+
+  it("aynı doğrulanmış e-postayı var olan hesaba bağlar", async () => {
+    const user = await newUser();
+    await query(`update "user" set "emailVerified" = true where "id" = $1`, [user.id]);
+    expect((await githubSignIn(1002, user.email, true)).location).toBe("/dashboard");
+    expect(await githubAccounts(user.email)).toEqual([{ accountId: "1002" }]);
+  });
+
+  it("GitHub'da doğrulanmamış e-postayla var olan hesaba giremez", async () => {
+    const user = await newUser();
+    await query(`update "user" set "emailVerified" = true where "id" = $1`, [user.id]);
+    expect((await githubSignIn(1003, user.email, false)).location).toContain("/login?error=account_not_linked");
+    expect(await githubAccounts(user.email)).toEqual([]);
+  });
+
+  it("adresteki bilinmeyen hata kodunu ekrana yazmaz", () => {
+    expect(socialErrorMessage(null)).toBeNull();
+    expect(socialErrorMessage("access_denied")).toBe("Giriş izni verilmedi.");
+    for (const code of ["parolani-su-siteye-yaz", "constructor"]) expect(socialErrorMessage(code)).toBe("İşlem tamamlanamadı. Tekrar dene.");
   });
 });
 

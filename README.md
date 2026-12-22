@@ -34,7 +34,7 @@ npm run dev            # http://localhost:3000
 ```
 
 `.env` içinde `DATABASE_URL=postgres://gatehub:gatehub@localhost:5437/gatehub`, `BETTER_AUTH_SECRET` ve
-`BETTER_AUTH_URL` gerekir. Google girişi ve e-posta gönderimi (Gmail SMTP) isteğe bağlıdır.
+`BETTER_AUTH_URL` gerekir. Google ve GitHub girişi ile e-posta gönderimi (Gmail SMTP) isteğe bağlıdır.
 
 ## Veritabanı
 

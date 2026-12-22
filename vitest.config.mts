@@ -12,6 +12,6 @@ export default defineConfig({
     environment: "node",
     hookTimeout: 60_000,
     testTimeout: 30_000,
-    env: { DATABASE_URL: "", BETTER_AUTH_SECRET: "test-only-secret-not-used-anywhere-else" },
+    env: { DATABASE_URL: "", BETTER_AUTH_SECRET: "test-only-secret-not-used-anywhere-else", GITHUB_CLIENT_ID: "test-github", GITHUB_CLIENT_SECRET: "test-github-secret" },
   },
 });

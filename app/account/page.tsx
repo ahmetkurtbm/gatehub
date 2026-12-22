@@ -4,7 +4,7 @@ import { AccountCenter } from "@/components/account-center";
 import { AdvancedSecurity } from "@/components/advanced-security";
 import { AppShell } from "@/components/app-shell";
 import { PageHead } from "@/components/ui";
-import { auth, isAdminUser } from "@/lib/auth";
+import { auth, enabledSocialProviders, isAdminUser } from "@/lib/auth";
 import { parseList, query } from "@/lib/db";
 
 export const metadata = { title: "Hesap ve güvenlik" };
@@ -29,6 +29,7 @@ export default async function AccountPage() {
           name={session.user.name}
           email={session.user.email}
           providers={accounts.map((account) => account.providerId)}
+          enabledSocial={enabledSocialProviders}
           sessions={sessions.map((item) => ({
             id: item.id,
             token: item.token,

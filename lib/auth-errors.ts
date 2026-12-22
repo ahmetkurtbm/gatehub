@@ -22,3 +22,17 @@ export function authErrorMessage(error: AuthError, fallback: string) {
   }
   return error.message || fallback;
 }
+
+const socialErrors: Record<string, string> = {
+  account_not_linked: "Bu e-posta adresiyle bir hesap zaten var. Önce o hesapla gir, sonra Hesap ve güvenlik sayfasından bağla.",
+  "email_doesn't_match": "Bağlamak istediğin hesabın e-postası bu hesabınkinden farklı.",
+  account_already_linked_to_different_user: "Bu hesap başka bir kullanıcıya bağlı.",
+  email_not_found: "Hesabında kullanılabilir bir e-posta adresi yok.",
+  access_denied: "Giriş izni verilmedi.",
+};
+
+/** Google/GitHub dönüşündeki `?error=` kodu. Kod adresten geldiği için kendisi hiçbir zaman ekrana yazılmaz. */
+export function socialErrorMessage(code: string | null) {
+  if (!code) return null;
+  return Object.hasOwn(socialErrors, code) ? socialErrors[code] : "İşlem tamamlanamadı. Tekrar dene.";
+}

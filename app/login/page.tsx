@@ -2,7 +2,7 @@ import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { AuthCard } from "@/components/auth-card";
 import { AuthForm } from "@/components/auth-form";
-import { auth, isGoogleConfigured } from "@/lib/auth";
+import { auth, enabledSocialProviders } from "@/lib/auth";
 import { DEMO_ACCOUNT, isDemoMode } from "@/lib/db";
 
 export const metadata = { title: "Giriş" };
@@ -19,7 +19,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
       description={isOAuthFlow ? "Uygulamaya devam etmek için giriş yap." : "Tek hesapla bütün projelere gir."}
     >
       <AuthForm
-        googleEnabled={isGoogleConfigured()}
+        socialProviders={enabledSocialProviders}
         demo={isDemoMode() ? { email: DEMO_ACCOUNT.email, password: DEMO_ACCOUNT.password } : undefined}
       />
     </AuthCard>

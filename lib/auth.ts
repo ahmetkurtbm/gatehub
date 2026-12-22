@@ -12,10 +12,17 @@ import { registerLoginDevice } from "@/lib/device-security";
 import { sendPasswordResetEmail, sendVerificationEmail } from "@/lib/email";
 import { archivePassword, assertPasswordNotReused } from "@/lib/password-history";
 import { authDatabase, isDemoMode, query } from "@/lib/db";
+import { SOCIAL_PROVIDERS } from "@/lib/social";
 
-const googleConfigured = Boolean(
-  process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET,
-);
+function socialCredentials(clientId?: string, clientSecret?: string) {
+  return clientId && clientSecret ? { clientId, clientSecret } : undefined;
+}
+
+const google = socialCredentials(process.env.GOOGLE_CLIENT_ID, process.env.GOOGLE_CLIENT_SECRET);
+const github = socialCredentials(process.env.GITHUB_CLIENT_ID, process.env.GITHUB_CLIENT_SECRET);
+
+/** Anahtarları tanımlı olan giriş servisleri; tanımsızların düğmesi görünmez. */
+export const enabledSocialProviders = SOCIAL_PROVIDERS.filter((provider) => ({ google, github })[provider]);
 
 const adminUserIds = (process.env.ADMIN_USER_IDS ?? "")
   .split(",")
@@ -79,18 +86,14 @@ export const auth = betterAuth({
       await sendVerificationEmail(user.email, user.name, url);
     },
   },
-  socialProviders: googleConfigured
-    ? {
-        google: {
-          clientId: process.env.GOOGLE_CLIENT_ID!,
-          clientSecret: process.env.GOOGLE_CLIENT_SECRET!,
-          prompt: "select_account",
-        },
-      }
-    : undefined,
+  socialProviders: {
+    ...(google && { google: { ...google, prompt: "select_account" as const } }),
+    ...(github && { github }),
+  },
   account: {
     accountLinking: {
       enabled: true,
+      // GitHub burada yok: yalnızca GitHub'da doğrulanmış e-posta var olan hesaba bağlanır.
       trustedProviders: ["google"],
       allowDifferentEmails: false,
     },
@@ -199,10 +202,6 @@ export const auth = betterAuth({
 });
 
 export type Session = typeof auth.$Infer.Session;
-
-export function isGoogleConfigured() {
-  return googleConfigured;
-}
 
 export function isAdminUser(user: { id: string; role?: string | null }) {
   return user.role === "admin" || adminUserIds.includes(user.id);

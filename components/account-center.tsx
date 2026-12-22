@@ -1,29 +1,32 @@
 "use client";
 
+import { useSearchParams } from "next/navigation";
 import { FormEvent, useState } from "react";
 import { PermissionRevoke } from "@/components/permission-revoke";
 import { Badge, Button, Card, Empty, Field, Notice } from "@/components/ui";
 import { authClient } from "@/lib/auth-client";
-import { authErrorMessage } from "@/lib/auth-errors";
+import { authErrorMessage, socialErrorMessage } from "@/lib/auth-errors";
+import { SOCIAL_NAMES, SOCIAL_PROVIDERS, type SocialProvider } from "@/lib/social";
 
 type DeviceSession = { id: string; token: string; userAgent: string | null; ipAddress: string | null; createdAt: string; current: boolean };
 type Permission = { id: string; name: string; scopes: string[]; updatedAt: string };
-type Section = "profile" | "password" | "sessions";
+type Section = "profile" | "password" | "social" | "sessions";
 type Message = { section: Section; tone: "green" | "red"; text: string };
 
 type AccountCenterProps = {
   name: string;
   email: string;
   providers: string[];
+  enabledSocial: SocialProvider[];
   sessions: DeviceSession[];
   permissions: Permission[];
 };
 
-export function AccountCenter({ name, email, providers, sessions, permissions }: AccountCenterProps) {
-  const [message, setMessage] = useState<Message | null>(null);
+export function AccountCenter({ name, email, providers, enabledSocial, sessions, permissions }: AccountCenterProps) {
+  const linkError = socialErrorMessage(useSearchParams().get("error"));
+  const [message, setMessage] = useState<Message | null>(linkError ? { section: "social", tone: "red", text: linkError } : null);
   const [busy, setBusy] = useState(false);
   const hasPassword = providers.includes("credential");
-  const hasGoogle = providers.includes("google");
 
   /** Sonuç, işlemin yapıldığı bölümde gösterilir. */
   function show(section: Section, error: string | null, success = "") {
@@ -41,6 +44,12 @@ export function AccountCenter({ name, email, providers, sessions, permissions }:
     const result = await authClient.updateUser({ name: newName });
     show("profile", result.error ? authErrorMessage(result.error, "Profil güncellenemedi.") : null, "Profil güncellendi.");
     setBusy(false);
+  }
+
+  async function linkSocial(provider: SocialProvider) {
+    setBusy(true);
+    const result = await authClient.linkSocial({ provider, callbackURL: "/account", errorCallbackURL: "/account" });
+    if (result.error) { show("social", authErrorMessage(result.error, `${SOCIAL_NAMES[provider]} bağlanamadı.`)); setBusy(false); }
   }
 
   async function changePassword(event: FormEvent<HTMLFormElement>) {
@@ -103,6 +112,7 @@ export function AccountCenter({ name, email, providers, sessions, permissions }:
       </div>
 
       <Card title="Giriş yöntemleri">
+        {noticeFor("social")}
         <ul className="rows">
           {hasPassword && (
             <li className="row">
@@ -110,12 +120,18 @@ export function AccountCenter({ name, email, providers, sessions, permissions }:
               <Badge tone="green">Bağlı</Badge>
             </li>
           )}
-          <li className="row">
-            <div className="row-main"><strong>Google</strong><small>{hasGoogle ? "Google hesabın bağlı" : "Bağlı değil"}</small></div>
-            {hasGoogle
-              ? <Badge tone="green">Bağlı</Badge>
-              : <Button onClick={() => authClient.linkSocial({ provider: "google", callbackURL: "/account" })}>Bağla</Button>}
-          </li>
+          {SOCIAL_PROVIDERS.filter((provider) => enabledSocial.includes(provider) || providers.includes(provider)).map((provider) => {
+            const linked = providers.includes(provider);
+            return (
+              <li className="row" key={provider}>
+                <div className="row-main">
+                  <strong>{SOCIAL_NAMES[provider]}</strong>
+                  <small>{linked ? `${SOCIAL_NAMES[provider]} hesabın bağlı` : "Bağlı değil"}</small>
+                </div>
+                {linked ? <Badge tone="green">Bağlı</Badge> : <Button disabled={busy} onClick={() => linkSocial(provider)}>Bağla</Button>}
+              </li>
+            );
+          })}
         </ul>
       </Card>
 
