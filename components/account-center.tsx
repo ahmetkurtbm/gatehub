@@ -6,6 +6,7 @@ import { PermissionRevoke } from "@/components/permission-revoke";
 import { Badge, Button, Card, Empty, Field, Notice } from "@/components/ui";
 import { authClient } from "@/lib/auth-client";
 import { authErrorMessage, socialErrorMessage } from "@/lib/auth-errors";
+import { deviceName } from "@/lib/device-name";
 import { SOCIAL_NAMES, SOCIAL_PROVIDERS, type SocialProvider } from "@/lib/social";
 
 type DeviceSession = { id: string; token: string; userAgent: string | null; ipAddress: string | null; createdAt: string; current: boolean };
@@ -176,15 +177,6 @@ export function AccountCenter({ name, email, providers, enabledSocial, sessions,
       </Card>
     </>
   );
-}
-
-function deviceName(agent: string | null) {
-  if (!agent) return "Bilinmeyen cihaz";
-  // Sıra önemli: Edge ve Chrome kendini Safari olarak da tanıtır.
-  const browser = [["Edg/", "Edge"], ["Chrome/", "Chrome"], ["Firefox/", "Firefox"], ["Safari/", "Safari"]].find(([key]) => agent.includes(key))?.[1] ?? "Tarayıcı";
-  // iPhone tarayıcısı "like Mac OS X" de yazdığı için önce iPhone aranır.
-  const system = [["Windows", "Windows"], ["iPhone", "iPhone"], ["Android", "Android"], ["Mac OS", "macOS"]].find(([key]) => agent.includes(key))?.[1] ?? "Cihaz";
-  return `${browser}, ${system}`;
 }
 
 function scopeNames(scopes: string[]) {

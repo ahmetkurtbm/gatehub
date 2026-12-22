@@ -19,7 +19,7 @@ export async function registerLoginDevice(session: { userId: string; userAgent?:
   );
   if (previousDeviceCount === 0) return;
   const [user] = await query<{ email: string; name: string }>(`select "email", "name" from "user" where "id" = $1`, [session.userId]);
-  if (user) await sendNewDeviceAlert(user.email, user.name);
+  if (user) await sendNewDeviceAlert(user.email, user.name, session.userAgent);
 }
 
 function normalizeIp(ip?: string | null) {

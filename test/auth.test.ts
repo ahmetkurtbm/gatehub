@@ -23,6 +23,7 @@ import { socialErrorMessage } from "@/lib/auth-errors";
 import { DEMO_ACCOUNT, parseList, query } from "@/lib/db";
 import { registerLoginDevice } from "@/lib/device-security";
 import { sendNewDeviceAlert } from "@/lib/email";
+import { emailHtml, emailText } from "@/lib/email-template";
 import { archivePassword, assertPasswordNotReused } from "@/lib/password-history";
 
 const BASE = "http://localhost:3000/api/auth";
@@ -324,7 +325,7 @@ describe("bilinen cihazlar", () => {
     expect(sendNewDeviceAlert).not.toHaveBeenCalled();
 
     await registerLoginDevice({ ...device, userAgent: "Chrome" });
-    expect(sendNewDeviceAlert).toHaveBeenCalledExactlyOnceWith(email, "Test");
+    expect(sendNewDeviceAlert).toHaveBeenCalledExactlyOnceWith(email, "Test", "Chrome");
   });
 
   it("IP'nin son bölümünü saklamaz, aynı ağı aynı cihaz sayar", async () => {
@@ -378,6 +379,14 @@ describe("yardımcılar", () => {
     expect(parseList("bozuk")).toEqual([]);
     expect(parseList('{"a":1}')).toEqual([]);
     expect(parseList(null)).toEqual([]);
+  });
+
+  it("e-postada kullanıcı adındaki HTML çalışmaz, bağlantı bozulmaz", () => {
+    const content = { title: "Başlık", name: `<img src=x onerror="a">`, text: "Metin", button: "Aç", url: "https://ornek.com/?a=1&b=2", note: "Not" };
+    const html = emailHtml(content, "https://ornek.com");
+    expect(html).not.toContain("<img src=x");
+    expect(html).toContain('href="https://ornek.com/?a=1&amp;b=2"');
+    expect(emailText(content)).toContain("Aç: https://ornek.com/?a=1&b=2");
   });
 
   it("bütün tarih sütunları saat dilimlidir", async () => {

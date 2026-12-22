@@ -3,18 +3,12 @@ import "server-only";
 import nodemailer from "nodemailer";
 import { APP_NAME } from "@/lib/app-name";
 import { isDemoMode } from "@/lib/db";
+import { deviceName } from "@/lib/device-name";
+import { emailHtml, emailText, type EmailContent } from "@/lib/email-template";
 
-function escapeHtml(value: string) {
-  return value.replace(/[&<>'"]/g, (character) => ({
-    "&": "&amp;",
-    "<": "&lt;",
-    ">": "&gt;",
-    "'": "&#39;",
-    '"': "&quot;",
-  })[character] ?? character);
-}
+const siteUrl = process.env.BETTER_AUTH_URL ?? "http://localhost:3000";
 
-async function sendEmail(to: string, subject: string, intro: string, url: string, button: string) {
+async function sendEmail(to: string, content: EmailContent) {
   // The demo has no mail service; verification is switched off there instead.
   if (isDemoMode()) return;
   const gmailUser = process.env.GMAIL_USER;
@@ -22,7 +16,9 @@ async function sendEmail(to: string, subject: string, intro: string, url: string
   const apiKey = process.env.RESEND_API_KEY;
   const from = process.env.EMAIL_FROM;
 
-  const html = `<div style="font-family:Arial,sans-serif;max-width:560px;margin:auto;padding:32px;color:#16211b"><h1 style="color:#17713f">${APP_NAME}</h1><p>Merhaba ${escapeHtml(intro)},</p><p>${escapeHtml(subject)}</p><p><a href="${escapeHtml(url)}" style="display:inline-block;padding:12px 18px;border-radius:8px;background:#17713f;color:white;text-decoration:none;font-weight:700">${escapeHtml(button)}</a></p><p style="font-size:12px;color:#55635b">Bu isteği sen yapmadıysan e-postayı yok sayabilirsin.</p></div>`;
+  const subject = content.title;
+  const html = emailHtml(content, siteUrl);
+  const text = emailText(content);
 
   if (gmailUser && gmailAppPassword) {
     const transporter = nodemailer.createTransport({
@@ -35,6 +31,7 @@ async function sendEmail(to: string, subject: string, intro: string, url: string
       to,
       subject,
       html,
+      text,
     });
     return;
   }
@@ -43,7 +40,7 @@ async function sendEmail(to: string, subject: string, intro: string, url: string
     if (process.env.NODE_ENV === "production") {
       throw new Error("Gmail SMTP veya Resend e-posta servisi yapılandırılmalıdır.");
     }
-    console.info(`[e-posta önizleme] ${subject}: ${url}`);
+    console.info(`[e-posta önizleme] ${subject}: ${content.url}`);
     return;
   }
 
@@ -55,6 +52,7 @@ async function sendEmail(to: string, subject: string, intro: string, url: string
       to: [to],
       subject,
       html,
+      text,
     }),
   });
 
@@ -64,14 +62,39 @@ async function sendEmail(to: string, subject: string, intro: string, url: string
 }
 
 export function sendVerificationEmail(email: string, name: string, url: string) {
-  return sendEmail(email, "E-posta adresini doğrula", name, url, "E-postamı doğrula");
+  return sendEmail(email, {
+    title: "E-posta adresini doğrula",
+    name,
+    text: "Hesabını kullanmaya başlamak için e-posta adresinin sana ait olduğunu doğrula.",
+    button: "E-postamı doğrula",
+    url,
+    note: "Bağlantı 1 saat geçerlidir. Bu hesabı sen açmadıysan bu e-postayı yok sayabilirsin.",
+  });
 }
 
 export function sendPasswordResetEmail(email: string, name: string, url: string) {
-  return sendEmail(email, "Parolanı sıfırla", name, url, "Yeni parola belirle");
+  return sendEmail(email, {
+    title: "Parolanı sıfırla",
+    name,
+    text: "Parolanı sıfırlamak için bir istek aldık. Aşağıdaki düğmeyle yeni parolanı belirleyebilirsin.",
+    button: "Yeni parola belirle",
+    url,
+    note: "Bağlantı 1 saat geçerlidir. Bu isteği sen yapmadıysan bir şey yapmana gerek yok, parolan değişmez.",
+  });
 }
 
-export function sendNewDeviceAlert(email: string, name: string) {
-  const url = `${process.env.BETTER_AUTH_URL ?? "http://localhost:3000"}/account#sessions`;
-  return sendEmail(email, "Yeni bir cihazdan giriş yapıldı", name, url, "Oturumları incele");
+export function sendNewDeviceAlert(email: string, name: string, userAgent?: string | null) {
+  return sendEmail(email, {
+    title: "Yeni bir cihazdan giriş yapıldı",
+    name,
+    text: "Hesabına daha önce kullanmadığın bir cihazdan veya ağdan giriş yapıldı.",
+    details: [
+      ["Cihaz", deviceName(userAgent)],
+      ["Saat", new Date().toLocaleString("tr-TR", { timeZone: "Europe/Istanbul", dateStyle: "long", timeStyle: "short" })],
+    ],
+    button: "Oturumları incele",
+    url: `${siteUrl}/account#sessions`,
+    note: "Bu sensen bir şey yapmana gerek yok. Sen değilsen o oturumu hemen kapat ve parolanı değiştir.",
+    warning: true,
+  });
 }
