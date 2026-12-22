@@ -1,8 +1,10 @@
+import type { SpanProcessor } from "@opentelemetry/sdk-trace-base";
 import { registerOTel } from "@vercel/otel";
 
 export async function register() {
   registerOTel({
     serviceName: process.env.OTEL_SERVICE_NAME ?? "auth",
+    spanProcessors: [withoutQuery, "auto"],
   });
 
   // @vercel/otel only wires up traces, so logs are registered separately.
@@ -29,3 +31,15 @@ export async function register() {
     }),
   );
 }
+
+/** Adresin "?" sonrasında ve parola sıfırlama yolunda gizli bilgi olur; gönderilmeden önce silinir. */
+const withoutQuery: SpanProcessor = {
+  onStart() {},
+  onEnd(span) {
+    const clean = (text: string) => text.replace(/\?\S*/g, "").replace(/(\/reset-password\/)[^/\s]+/g, "$1[gizli]");
+    Object.assign(span, { name: clean(span.name) });
+    for (const [key, value] of Object.entries(span.attributes)) if (typeof value === "string") span.attributes[key] = clean(value);
+  },
+  async forceFlush() {},
+  async shutdown() {},
+};

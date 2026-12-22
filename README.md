@@ -1,6 +1,6 @@
 # auth
 
-auth (eski adıyla GateHub), birden fazla uygulama için merkezi kimlik doğrulama ve SSO altyapısıdır. Kullanıcılar burada oturum açar, bağlı uygulamalar auth üzerinden OAuth 2.1 / OpenID Connect ile giriş yapar. Örnek istemci: [ControlPanel](https://github.com/ahmetkurtbm/controlpanel).
+auth (eski adıyla GateHub), birden fazla uygulama için merkezi kimlik doğrulama ve SSO altyapısıdır. Kullanıcılar burada oturum açar, bağlı uygulamalar auth üzerinden OAuth 2.1 / OpenID Connect ile giriş yapar. Örnek istemci: [monitor](https://github.com/ahmetkurtbm/monitor).
 
 ![Giriş ekranı](docs/screenshots/ekran.png)
 
