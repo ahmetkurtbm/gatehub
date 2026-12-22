@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { FormEvent, useState } from "react";
 import { useSearchParams } from "next/navigation";
+import { LoginCodeForm } from "@/components/login-code-form";
 import { SocialIcon } from "@/components/social-icon";
 import { Button, Field, Notice } from "@/components/ui";
 import { authClient } from "@/lib/auth-client";
@@ -17,6 +18,7 @@ export function AuthForm({ socialProviders, demo }: { socialProviders: SocialPro
   const [mode, setMode] = useState<"login" | "register">("login");
   const [loading, setLoading] = useState(false);
   const [email, setEmail] = useState("");
+  const [codeSent, setCodeSent] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(() => socialErrorMessage(searchParams.get("error")));
 
@@ -62,10 +64,28 @@ export function AuthForm({ socialProviders, demo }: { socialProviders: SocialPro
     // In the demo there is no e-mail verification, so a new account is signed in right away.
     if (result.error) setError(authErrorMessage(result.error, "İşlem tamamlanamadı."));
     else if (action === "register" && !demo) setMessage("Doğrulama bağlantısını e-posta adresine gönderdik.");
-    else if (isOAuthFlow) {
-      const handled = await continueOAuthFlow(redirectUrl(result.data));
+    else await finishSignIn(result.data);
+    setLoading(false);
+  }
+
+  async function finishSignIn(data: unknown) {
+    // İki adımlı doğrulama açıksa authClient zaten /two-factor sayfasına yönlendiriyor.
+    if (data && typeof data === "object" && "twoFactorRedirect" in data) return;
+    if (isOAuthFlow) {
+      const handled = await continueOAuthFlow(redirectUrl(data));
       if (!handled) setError("Uygulama bağlantısı için yönlendirme adresi alınamadı.");
     } else window.location.href = "/dashboard";
+  }
+
+  async function sendCode() {
+    if (!email.includes("@")) {
+      setError("Önce geçerli bir e-posta adresi yaz.");
+      return;
+    }
+    setLoading(true); setError(null); setMessage(null);
+    const result = await authClient.emailOtp.sendVerificationOtp({ email: email.trim(), type: "sign-in" });
+    if (result.error) setError(authErrorMessage(result.error, "Kod gönderilemedi."));
+    else setCodeSent(true);
     setLoading(false);
   }
 
@@ -94,6 +114,15 @@ export function AuthForm({ socialProviders, demo }: { socialProviders: SocialPro
   }
 
   const isLogin = mode === "login";
+
+  if (codeSent) {
+    return (
+      <>
+        {error && <Notice tone="red">{error}</Notice>}
+        <LoginCodeForm email={email.trim()} onSignedIn={finishSignIn} onBack={() => { setCodeSent(false); setError(null); }} />
+      </>
+    );
+  }
 
   return (
     <>
@@ -125,6 +154,7 @@ export function AuthForm({ socialProviders, demo }: { socialProviders: SocialPro
         <Button variant="primary" full type="submit" disabled={loading}>
           {loading ? "Lütfen bekle…" : isLogin ? "Giriş yap" : "Hesap oluştur"}
         </Button>
+        {isLogin && !demo && <Button full disabled={loading} onClick={sendCode}>Parolasız gir: e-postama kod gönder</Button>}
         {isLogin && <Link className="auth-link" href="/forgot-password">Parolamı unuttum</Link>}
         {!isLogin && !demo && (
           <Button variant="text" disabled={loading || !email} onClick={resendVerification}>Doğrulama e-postasını tekrar gönder</Button>

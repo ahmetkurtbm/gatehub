@@ -4,12 +4,12 @@ import { oauthProvider } from "@better-auth/oauth-provider";
 import { APIError, createAuthMiddleware, getSessionFromCtx } from "better-auth/api";
 import { betterAuth } from "better-auth";
 import { nextCookies } from "better-auth/next-js";
-import { admin, jwt, twoFactor } from "better-auth/plugins";
-import { DEMO_BLOCKED_MESSAGE, DEMO_BLOCKED_PATHS, assertLoginNotLocked, isDemoAccount, recordLoginFailure, resetLoginFailures } from "@/lib/account-guard";
+import { admin, emailOTP, jwt, twoFactor } from "better-auth/plugins";
+import { DEMO_BLOCKED_MESSAGE, DEMO_BLOCKED_PATHS, assertLoginCodeAllowed, assertLoginNotLocked, isDemoAccount, recordLoginFailure, resetLoginFailures } from "@/lib/account-guard";
 import { APP_NAME } from "@/lib/app-name";
 import { recordAudit } from "@/lib/audit";
 import { registerLoginDevice } from "@/lib/device-security";
-import { sendPasswordResetEmail, sendVerificationEmail } from "@/lib/email";
+import { sendLoginCode, sendPasswordResetEmail, sendVerificationEmail } from "@/lib/email";
 import { archivePassword, assertPasswordNotReused } from "@/lib/password-history";
 import { authDatabase, isDemoMode, query } from "@/lib/db";
 import { SOCIAL_PROVIDERS } from "@/lib/social";
@@ -56,13 +56,30 @@ function assertStrongPassword(password: unknown) {
   }
 }
 
+const twoFactorPlugin = twoFactor({ issuer: APP_NAME, allowPasswordless: true, accountLockout: { enabled: true, maxFailedAttempts: 5, durationSeconds: 900 } });
+// Eklenti ikinci adımı yalnızca parolalı girişte sorar; e-posta koduyla girişte de sorulsun.
+const [twoFactorChallenge] = twoFactorPlugin.hooks.after;
+const isPasswordSignIn = twoFactorChallenge.matcher;
+twoFactorChallenge.matcher = (context) => isPasswordSignIn(context) || context.path === "/sign-in/email-otp";
+
+// E-posta kodu yalnızca giriş içindir; eklentinin parola ve e-posta değiştiren uçları kapalıdır.
+const unusedEmailOtpPaths = [
+  "/email-otp/check-verification-otp",
+  "/email-otp/verify-email",
+  "/email-otp/request-password-reset",
+  "/forget-password/email-otp",
+  "/email-otp/reset-password",
+  "/email-otp/request-email-change",
+  "/email-otp/change-email",
+];
+
 export const auth = betterAuth({
   appName: APP_NAME,
   baseURL: process.env.BETTER_AUTH_URL ?? "http://localhost:3000",
   secret: authSecret(),
   trustedOrigins,
   database: authDatabase,
-  disabledPaths: ["/token"],
+  disabledPaths: ["/token", ...unusedEmailOtpPaths],
   user: {
     deleteUser: { enabled: true },
   },
@@ -110,6 +127,8 @@ export const auth = betterAuth({
     max: 100,
     customRules: {
       "/sign-in/email": { window: 60, max: 5 },
+      "/sign-in/email-otp": { window: 60, max: 5 },
+      "/email-otp/send-verification-otp": { window: 300, max: 5 },
       "/sign-up/email": { window: 3600, max: 5 },
       "/send-verification-email": { window: 3600, max: 3 },
       "/request-password-reset": { window: 300, max: 3 },
@@ -140,6 +159,11 @@ export const auth = betterAuth({
         const email = (ctx.body as { email?: unknown } | undefined)?.email;
         if (typeof email === "string") await assertLoginNotLocked(email);
       }
+      if (ctx.path === "/email-otp/send-verification-otp") {
+        const body = ctx.body as { email?: unknown; type?: unknown } | undefined;
+        if (body?.type !== "sign-in") throw new APIError("BAD_REQUEST", { message: "Geçersiz kod türü." });
+        if (typeof body.email === "string") await assertLoginCodeAllowed(body.email);
+      }
       if (["/sign-up/email", "/reset-password", "/change-password", "/set-password"].includes(ctx.path)) {
         const body = ctx.body as Record<string, unknown> | undefined;
         assertStrongPassword(body?.password ?? body?.newPassword);
@@ -167,6 +191,7 @@ export const auth = betterAuth({
       }
       const actionByPath: Record<string, string> = {
         "/sign-in/email": "auth.login.email",
+        "/sign-in/email-otp": "auth.login.code",
         "/sign-in/social": "auth.login.social",
         "/sign-up/email": "auth.register",
         "/verify-email": "auth.email.verified",
@@ -174,8 +199,10 @@ export const auth = betterAuth({
       };
       const action = actionByPath[ctx.path];
       if (!action) return;
+      // Yönlendirmeler de APIError olarak döner (302); yalnızca 400 ve üstü başarısızdır.
+      const failed = ctx.context.returned instanceof APIError && ctx.context.returned.statusCode >= 400;
       await recordAudit({
-        action,
+        action: failed ? `${action}.failed` : action,
         userId: ctx.context.newSession?.user.id,
         ipAddress: ctx.request?.headers.get("x-forwarded-for")?.split(",")[0]?.trim(),
         userAgent: ctx.request?.headers.get("user-agent") ?? undefined,
@@ -184,7 +211,17 @@ export const auth = betterAuth({
   },
   plugins: [
     admin({ defaultRole: "user", adminRoles: ["admin"], adminUserIds }),
-    twoFactor({ issuer: APP_NAME, allowPasswordless: true, accountLockout: { enabled: true, maxFailedAttempts: 5, durationSeconds: 900 } }),
+    twoFactorPlugin,
+    emailOTP({
+      disableSignUp: true,
+      storeOTP: "hashed",
+      expiresIn: 10 * 60,
+      allowedAttempts: 3,
+      sendVerificationOTP: async ({ email, otp }) => {
+        const [user] = await query<{ name: string }>(`select "name" from "user" where "email" = $1`, [email]);
+        if (user) await sendLoginCode(email, user.name, otp);
+      },
+    }),
     jwt(),
     oauthProvider({
       loginPage: "/login",

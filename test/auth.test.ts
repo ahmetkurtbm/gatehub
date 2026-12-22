@@ -7,6 +7,7 @@ vi.mock("next/headers", () => ({
   cookies: async () => ({ get: () => undefined, set: () => {}, getAll: () => [] }),
 }));
 vi.mock("@/lib/email", () => ({
+  sendLoginCode: vi.fn(async () => {}),
   sendNewDeviceAlert: vi.fn(async () => {}),
   sendPasswordResetEmail: vi.fn(async () => {}),
   sendVerificationEmail: vi.fn(async () => {}),
@@ -22,7 +23,7 @@ import { auth, isAdminUser } from "@/lib/auth";
 import { socialErrorMessage } from "@/lib/auth-errors";
 import { DEMO_ACCOUNT, parseList, query } from "@/lib/db";
 import { registerLoginDevice } from "@/lib/device-security";
-import { sendNewDeviceAlert } from "@/lib/email";
+import { sendLoginCode, sendNewDeviceAlert } from "@/lib/email";
 import { emailHtml, emailText } from "@/lib/email-template";
 import { archivePassword, assertPasswordNotReused } from "@/lib/password-history";
 
@@ -162,6 +163,93 @@ describe("hesap: GitHub ile giriş", () => {
     expect(socialErrorMessage(null)).toBeNull();
     expect(socialErrorMessage("access_denied")).toBe("Giriş izni verilmedi.");
     for (const code of ["parolani-su-siteye-yaz", "constructor"]) expect(socialErrorMessage(code)).toBe("İşlem tamamlanamadı. Tekrar dene.");
+  });
+});
+
+describe("hesap: e-posta koduyla giriş", () => {
+  const sendCode = (email: string, type = "sign-in") => post("/email-otp/send-verification-otp", { email, type });
+  const enterCode = (email: string, otp: string) => post("/sign-in/email-otp", { email, otp });
+  const lastCode = () => String(vi.mocked(sendLoginCode).mock.lastCall?.[2]);
+  const wrong = (code: string) => (code === "000000" ? "111111" : "000000");
+
+  beforeEach(() => { vi.mocked(sendLoginCode).mockClear(); });
+
+  it("doğru kodla girer, aynı kod ikinci kez geçmez", async () => {
+    const { email } = await newUser();
+    expect((await sendCode(email)).status).toBe(200);
+    expect(lastCode()).toMatch(/^\d{6}$/);
+    const response = await enterCode(email, lastCode());
+    expect(response.status).toBe(200);
+    expect(response.headers.getSetCookie().join()).toContain("session_token=");
+    expect((await enterCode(email, lastCode())).status).toBe(400);
+  });
+
+  it("yanlış kodu denetim kaydına başarılı giriş diye yazmaz", async () => {
+    const { email } = await newUser();
+    await sendCode(email);
+    await query(`delete from "auditLog"`);
+    await enterCode(email, wrong(lastCode()));
+    await enterCode(email, lastCode());
+    const actions = await query<{ action: string }>(`select "action" from "auditLog" order by "createdAt"`);
+    expect(actions.map((row) => row.action)).toEqual(["auth.login.code.failed", "auth.login.code"]);
+  });
+
+  it("kodu veritabanında açık saklamaz", async () => {
+    const { email } = await newUser();
+    await sendCode(email);
+    const rows = await query<{ value: string }>(`select "value" from "verification" where "identifier" like $1`, [`%${email}`]);
+    expect(rows).toHaveLength(1);
+    expect(rows[0].value).not.toContain(lastCode());
+  });
+
+  it("3 yanlış denemeden sonra doğru kodu da reddeder", async () => {
+    const { email } = await newUser();
+    await sendCode(email);
+    for (let attempt = 0; attempt < 3; attempt++) expect((await enterCode(email, wrong(lastCode()))).status).toBe(400);
+    expect((await enterCode(email, lastCode())).status).toBe(403);
+  });
+
+  it("süresi dolmuş kodu reddeder", async () => {
+    const { email } = await newUser();
+    await sendCode(email);
+    await query(`update "verification" set "expiresAt" = now() - interval '1 minute' where "identifier" like $1`, [`%${email}`]);
+    expect((await enterCode(email, lastCode())).status).toBe(400);
+  });
+
+  it("hesabı olmayan adrese kod göndermez, bunu belli etmez, hesap açmaz", async () => {
+    const email = "kayitsiz@test.dev";
+    const known = await sendCode((await newUser()).email);
+    vi.mocked(sendLoginCode).mockClear();
+    const unknown = await sendCode(email);
+    expect([unknown.status, await unknown.json()]).toEqual([known.status, await known.json()]);
+    expect(sendLoginCode).not.toHaveBeenCalled();
+    expect((await enterCode(email, "123456")).status).toBe(400);
+    expect(await query(`select 1 from "user" where "email" = $1`, [email])).toHaveLength(0);
+  });
+
+  it("iki adımlı doğrulama açıksa oturum açmaz, ikinci adımı ister", async () => {
+    const { id, email } = await newUser();
+    await query(`update "user" set "twoFactorEnabled" = true where "id" = $1`, [id]);
+    await query(`delete from "session" where "userId" = $1`, [id]);
+    await sendCode(email);
+    const response = await enterCode(email, lastCode());
+    expect(await response.json()).toMatchObject({ twoFactorRedirect: true });
+    expect(await query(`select 1 from "session" where "userId" = $1`, [id])).toHaveLength(0);
+  });
+
+  it("bir adrese 15 dakikada en çok 5 kod gönderir", async () => {
+    const { email } = await newUser();
+    const statuses: number[] = [];
+    for (let attempt = 0; attempt < 6; attempt++) statuses.push((await sendCode(attempt % 2 ? email.toUpperCase() : email)).status);
+    expect(statuses).toEqual([200, 200, 200, 200, 200, 429]);
+  });
+
+  it("kod yalnızca giriş için istenebilir, eklentinin diğer uçları kapalıdır", async () => {
+    const { email } = await newUser();
+    expect((await sendCode(email, "forget-password")).status).toBe(400);
+    for (const path of ["/email-otp/reset-password", "/email-otp/request-password-reset", "/forget-password/email-otp", "/email-otp/verify-email", "/email-otp/check-verification-otp", "/email-otp/change-email", "/email-otp/request-email-change"]) {
+      expect((await post(path, { email, otp: "123456", password: PASSWORD })).status, path).toBe(404);
+    }
   });
 });
 

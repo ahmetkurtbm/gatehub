@@ -51,11 +51,23 @@ async function countAttempt(key: string, max: number, windowMs: number) {
 
 const CHANGE_PASSWORD_MAX = 10;
 const LOGIN_FAILURE_MAX = 10;
+const LOGIN_CODE_MAX = 5;
 const WINDOW_MS = 15 * 60 * 1000;
 
 /** True while the user is still under the change-password attempt limit. */
 export async function allowPasswordChangeAttempt(userId: string) {
   return (await countAttempt(`change-password:${userId}`, CHANGE_PASSWORD_MAX, WINDOW_MS)) <= CHANGE_PASSWORD_MAX;
+}
+
+/**
+ * Limits codes per address, whatever IP asks: it stops mail flooding and keeps
+ * guessing hopeless (3 tries per code). Unknown addresses count too, so the
+ * limit does not reveal which accounts exist.
+ */
+export async function assertLoginCodeAllowed(email: string) {
+  if ((await countAttempt(`login-code:${email.trim().toLowerCase()}`, LOGIN_CODE_MAX, WINDOW_MS)) > LOGIN_CODE_MAX) {
+    throw new APIError("TOO_MANY_REQUESTS", { message: "Bu adres için çok fazla kod istendi. 15 dakika sonra tekrar dene." });
+  }
 }
 
 const loginKey = (email: string) => `login-failures:${email.trim().toLowerCase()}`;

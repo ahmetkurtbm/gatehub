@@ -40,7 +40,7 @@ async function sendEmail(to: string, content: EmailContent) {
     if (process.env.NODE_ENV === "production") {
       throw new Error("Gmail SMTP veya Resend e-posta servisi yapılandırılmalıdır.");
     }
-    console.info(`[e-posta önizleme] ${subject}: ${content.url}`);
+    console.info(`[e-posta önizleme] ${subject}: ${"code" in content ? content.code : content.url}`);
     return;
   }
 
@@ -80,6 +80,16 @@ export function sendPasswordResetEmail(email: string, name: string, url: string)
     button: "Yeni parola belirle",
     url,
     note: "Bağlantı 1 saat geçerlidir. Bu isteği sen yapmadıysan bir şey yapmana gerek yok, parolan değişmez.",
+  });
+}
+
+export function sendLoginCode(email: string, name: string, code: string) {
+  return sendEmail(email, {
+    title: "Giriş kodun",
+    name,
+    text: "Giriş yapmak için bu kodu giriş sayfasına yaz.",
+    code,
+    note: "Kod 10 dakika geçerlidir ve bir kez kullanılır. Kodu kimseyle paylaşma. Girmeye çalışan sen değilsen bu e-postayı yok sayabilirsin.",
   });
 }
 

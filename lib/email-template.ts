@@ -9,15 +9,13 @@ export type EmailContent = {
   title: string;
   name: string;
   text: string;
-  button: string;
-  url: string;
   /** Düğmenin altındaki küçük açıklama. */
   note: string;
   /** Ayrıntı tablosu, ör. cihaz ve saat. */
   details?: [label: string, value: string][];
   /** Güvenlik uyarılarında üst şerit kırmızı olur. */
   warning?: boolean;
-};
+} & ({ button: string; url: string } | { code: string });
 
 const FONT = "font-family:-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif";
 
@@ -26,8 +24,7 @@ export function escapeHtml(value: string) {
 }
 
 export function emailHtml(content: EmailContent, siteUrl: string) {
-  const { title, name, text, button, note, details = [], warning = false } = content;
-  const url = escapeHtml(content.url);
+  const { title, name, text, note, details = [], warning = false } = content;
   const site = escapeHtml(siteUrl);
 
   const detailRows = details.map(([label, value]) => `
@@ -35,6 +32,24 @@ export function emailHtml(content: EmailContent, siteUrl: string) {
                 <td style="${FONT};padding:10px 16px;font-size:14px;color:#55635b;white-space:nowrap">${escapeHtml(label)}</td>
                 <td style="${FONT};padding:10px 16px;font-size:14px;color:#16211b;font-weight:600;text-align:right">${escapeHtml(value)}</td>
               </tr>`).join("");
+
+  let main: string;
+  let footer = "";
+  if ("code" in content) {
+    main = `          <p style="font-family:Consolas,Menlo,monospace;margin:0;padding:20px;background:#eef4f0;border-radius:8px;font-size:32px;line-height:1.25;font-weight:700;letter-spacing:8px;text-align:center;color:#0f3d26">${escapeHtml(content.code)}</p>`;
+  } else {
+    const url = escapeHtml(content.url);
+    main = `          <table role="presentation" cellpadding="0" cellspacing="0"><tr>
+            <td style="background:#17713f;border-radius:8px">
+              <a href="${url}" style="${FONT};display:inline-block;padding:14px 28px;font-size:16px;font-weight:700;color:#ffffff;text-decoration:none">${escapeHtml(content.button)}</a>
+            </td>
+          </tr></table>`;
+    footer = `        <tr><td style="padding:20px 32px;border-top:1px solid #dfe7e2">
+          <p style="${FONT};margin:0;font-size:12px;line-height:1.6;color:#55635b">Düğme çalışmazsa bu adresi tarayıcına yapıştır:<br>
+            <a href="${url}" style="color:#17713f;word-break:break-all">${url}</a></p>
+        </td></tr>
+`;
+  }
 
   return `<!doctype html>
 <html lang="tr">
@@ -64,18 +79,10 @@ export function emailHtml(content: EmailContent, siteUrl: string) {
           <p style="${FONT};margin:0 0 24px;font-size:16px;line-height:1.6;color:#16211b">${escapeHtml(text)}</p>${details.length > 0 ? `
           <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:0 0 24px;background:#eef4f0;border-radius:8px">${detailRows}
           </table>` : ""}
-          <table role="presentation" cellpadding="0" cellspacing="0"><tr>
-            <td style="background:#17713f;border-radius:8px">
-              <a href="${url}" style="${FONT};display:inline-block;padding:14px 28px;font-size:16px;font-weight:700;color:#ffffff;text-decoration:none">${escapeHtml(button)}</a>
-            </td>
-          </tr></table>
+${main}
           <p style="${FONT};margin:24px 0 0;font-size:14px;line-height:1.6;color:#55635b">${escapeHtml(note)}</p>
         </td></tr>
-        <tr><td style="padding:20px 32px;border-top:1px solid #dfe7e2">
-          <p style="${FONT};margin:0;font-size:12px;line-height:1.6;color:#55635b">Düğme çalışmazsa bu adresi tarayıcına yapıştır:<br>
-            <a href="${url}" style="color:#17713f;word-break:break-all">${url}</a></p>
-        </td></tr>
-      </table>
+${footer}      </table>
     </td></tr>
   </table>
 </body>
@@ -83,8 +90,10 @@ export function emailHtml(content: EmailContent, siteUrl: string) {
 }
 
 /** HTML göstermeyen programlar için; spam puanını da düşürür. */
-export function emailText({ title, name, text, button, url, note, details = [] }: EmailContent) {
-  return [title, `Merhaba ${name},`, text, details.map(([label, value]) => `${label}: ${value}`).join("\n"), `${button}: ${url}`, note]
+export function emailText(content: EmailContent) {
+  const { title, name, text, note, details = [] } = content;
+  const main = "code" in content ? content.code : `${content.button}: ${content.url}`;
+  return [title, `Merhaba ${name},`, text, details.map(([label, value]) => `${label}: ${value}`).join("\n"), main, note]
     .filter(Boolean)
     .join("\n\n");
 }
