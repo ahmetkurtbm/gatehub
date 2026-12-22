@@ -53,6 +53,8 @@ canlı veriye dokunmaz. Fonksiyonlar da veritabanıyla aynı bölgededir (`verce
 
 ## Güvenlik ve sınırlar
 
+- Bot koruması: Vercel'de kayıt, giriş ve mail gönderen uçlar [BotID](https://vercel.com/docs/botid) (ücretsiz seviye) ile korunur. Başka yerde çalıştırılırsa kapalıdır.
+- Sızmış parolalar: yeni parola Have I Been Pwned listesinde aranır; parola değil, özetinin ilk 5 karakteri gönderilir. Servis çalışmazsa kontrol atlanır.
 - E-posta koduyla giriş: 6 haneli kod 10 dakika geçerlidir, 3 yanlış denemede iptal olur. Bir adrese 15 dakikada en çok 5 kod gider. İki adımlı doğrulama açıksa ayrıca sorulur.
 - Giriş: IP başına dakikada 5 deneme. Bir e-posta için 10 başarısız denemeden sonra 15 dakika kilit (doğru parola da reddedilir). Kayıt IP başına saatte 5, doğrulama e-postası saatte 3.
 - Parola değiştirmede mevcut parola önce doğrulanır, kullanıcı başına 15 dakikada 10 deneme hakkı vardır; son 5 parola tekrar kullanılamaz.

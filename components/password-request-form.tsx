@@ -7,21 +7,24 @@ import { authErrorMessage } from "@/lib/auth-errors";
 
 export function PasswordRequestForm() {
   const [status, setStatus] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    setLoading(true);
+    setLoading(true); setError(null); setStatus(null);
     const email = String(new FormData(event.currentTarget).get("email") ?? "");
-    await authClient.requestPasswordReset({ email, redirectTo: "/reset-password" });
-    // Adresin kayıtlı olup olmadığı bilerek söylenmez.
-    setStatus("Bu adres kayıtlıysa sıfırlama bağlantısını gönderdik.");
+    const result = await authClient.requestPasswordReset({ email, redirectTo: "/reset-password" });
+    // Adresin kayıtlı olup olmadığı bilerek söylenmez; hata yalnızca sınır ve bot kontrolünden gelir.
+    if (result.error) setError(authErrorMessage(result.error, "Bağlantı gönderilemedi. Tekrar dene."));
+    else setStatus("Bu adres kayıtlıysa sıfırlama bağlantısını gönderdik.");
     setLoading(false);
   }
 
   return (
     <form className="form" onSubmit={submit}>
       <Field label="E-posta" name="email" type="email" autoComplete="email" required />
+      {error && <Notice tone="red">{error}</Notice>}
       {status && <Notice tone="green">{status}</Notice>}
       <Button variant="primary" full type="submit" disabled={loading}>
         {loading ? "Gönderiliyor…" : "Sıfırlama bağlantısı gönder"}

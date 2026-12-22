@@ -10,6 +10,8 @@ const securityHeaders = [
 const nextConfig: NextConfig = {
   output: "standalone",
   poweredByHeader: false,
+  // BotID yalnızca Vercel'de çalışır (bkz. lib/bot-paths.ts).
+  env: { NEXT_PUBLIC_BOT_PROTECTION: process.env.VERCEL ? "1" : "" },
   serverExternalPackages: ["@electric-sql/pglite", "pg"],
   // Demo mode reads the migrations and the PGlite WASM at runtime.
   outputFileTracingIncludes: {

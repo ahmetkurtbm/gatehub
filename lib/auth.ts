@@ -8,6 +8,8 @@ import { admin, emailOTP, jwt, twoFactor } from "better-auth/plugins";
 import { DEMO_BLOCKED_MESSAGE, DEMO_BLOCKED_PATHS, assertLoginCodeAllowed, assertLoginNotLocked, isDemoAccount, recordLoginFailure, resetLoginFailures } from "@/lib/account-guard";
 import { APP_NAME } from "@/lib/app-name";
 import { recordAudit } from "@/lib/audit";
+import { assertNotBot } from "@/lib/bot-guard";
+import { assertPasswordNotCompromised } from "@/lib/compromised-password";
 import { registerLoginDevice } from "@/lib/device-security";
 import { sendLoginCode, sendPasswordResetEmail, sendVerificationEmail } from "@/lib/email";
 import { archivePassword, assertPasswordNotReused } from "@/lib/password-history";
@@ -41,7 +43,7 @@ function authSecret() {
   return secret ?? "gatehub-development-secret-change-before-production";
 }
 
-function assertStrongPassword(password: unknown) {
+function assertStrongPassword(password: unknown): asserts password is string {
   if (
     typeof password !== "string" ||
     password.length < 12 ||
@@ -151,6 +153,7 @@ export const auth = betterAuth({
   },
   hooks: {
     before: createAuthMiddleware(async (ctx) => {
+      await assertNotBot(ctx.path);
       if (isDemoMode() && DEMO_BLOCKED_PATHS.includes(ctx.path)) {
         const session = await getSessionFromCtx(ctx);
         if (isDemoAccount(session?.user.email)) throw new APIError("FORBIDDEN", { message: DEMO_BLOCKED_MESSAGE });
@@ -166,7 +169,9 @@ export const auth = betterAuth({
       }
       if (["/sign-up/email", "/reset-password", "/change-password", "/set-password"].includes(ctx.path)) {
         const body = ctx.body as Record<string, unknown> | undefined;
-        assertStrongPassword(body?.password ?? body?.newPassword);
+        const password = body?.password ?? body?.newPassword;
+        assertStrongPassword(password);
+        await assertPasswordNotCompromised(password);
       }
       if (ctx.path === "/reset-password") {
         const body = ctx.body as { token?: string; newPassword?: string } | undefined;

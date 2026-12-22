@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const requestHeaders = vi.hoisted(() => ({ current: new Headers() }));
 
@@ -12,8 +12,11 @@ vi.mock("@/lib/email", () => ({
   sendPasswordResetEmail: vi.fn(async () => {}),
   sendVerificationEmail: vi.fn(async () => {}),
 }));
+// Testler internete çıkmaz; gerçek kontrol kendi testinde sahte yanıtla çalışır.
+vi.mock("@/lib/compromised-password", () => ({ assertPasswordNotCompromised: vi.fn(async () => {}) }));
+vi.mock("botid/server", () => ({ checkBotId: vi.fn(async () => ({ isBot: false })) }));
 
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import type { NextRequest } from "next/server";
 import { DELETE as deleteClient } from "@/app/api/oauth-clients/[id]/route";
 import { DELETE as revokeConsent } from "@/app/api/permissions/[id]/route";
@@ -21,6 +24,9 @@ import { POST as changePassword } from "@/app/api/security/change-password/route
 import { recordAudit } from "@/lib/audit";
 import { auth, isAdminUser } from "@/lib/auth";
 import { socialErrorMessage } from "@/lib/auth-errors";
+import { BOT_PROTECTED_PATHS } from "@/lib/bot-paths";
+import { checkBotId } from "botid/server";
+import { assertPasswordNotCompromised } from "@/lib/compromised-password";
 import { DEMO_ACCOUNT, parseList, query } from "@/lib/db";
 import { registerLoginDevice } from "@/lib/device-security";
 import { sendLoginCode, sendNewDeviceAlert } from "@/lib/email";
@@ -398,6 +404,79 @@ describe("parola geçmişi", () => {
   it("oturum yoksa parola değiştirmez", async () => {
     const response = await changePassword(new Request("http://localhost:3000/x", { method: "POST", body: "{}" }));
     expect(response.status).toBe(401);
+  });
+});
+
+describe("parola sızıntı kontrolü", () => {
+  const password = "SizmisParola123";
+  const hash = createHash("sha1").update(password).digest("hex").toUpperCase();
+
+  async function check(reply: () => Promise<Response>) {
+    const actual = await vi.importActual<typeof import("@/lib/compromised-password")>("@/lib/compromised-password");
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation(reply);
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      return { result: await actual.assertPasswordNotCompromised(password).then(() => "geçti", (error: Error) => error.message), calls: fetchMock.mock.calls };
+    } finally {
+      fetchMock.mockRestore();
+      log.mockRestore();
+    }
+  }
+
+  it("listedeki parolayı reddeder, servise yalnızca özetin ilk 5 karakterini yollar", async () => {
+    const { result, calls } = await check(async () => new Response(`${"0".repeat(35)}:4\r\n${hash.slice(5)}:12\r\n`));
+    expect(result).toContain("sızmış");
+    expect(calls).toHaveLength(1);
+    expect(calls[0][0]).toBe(`https://api.pwnedpasswords.com/range/${hash.slice(0, 5)}`);
+    expect(JSON.stringify(calls)).not.toContain(hash.slice(5));
+  });
+
+  it("listede olmayanı ve dolgu satırını kabul eder", async () => {
+    expect((await check(async () => new Response(`${"0".repeat(35)}:4\r\n${hash.slice(5)}:0`))).result).toBe("geçti");
+  });
+
+  it("servis çalışmazsa kullanıcıyı engellemez", async () => {
+    expect((await check(async () => new Response("", { status: 503 }))).result).toBe("geçti");
+    expect((await check(async () => { throw new Error("zaman aşımı"); })).result).toBe("geçti");
+  });
+
+  it("kayıt, sıfırlama ve parola değiştirmede çalışır", async () => {
+    const { email } = await newUser();
+    await signIn(email);
+    vi.mocked(assertPasswordNotCompromised).mockClear();
+    await post("/sign-up/email", { email: `sizinti${++counter}@test.dev`, password, name: "Test" });
+    await post("/reset-password", { token: "yok", newPassword: password });
+    await changePassword(new Request("http://localhost:3000/api/security/change-password", { method: "POST", body: JSON.stringify({ currentPassword: PASSWORD, newPassword: password }) }));
+    expect(vi.mocked(assertPasswordNotCompromised).mock.calls).toEqual([[password], [password], [password]]);
+  });
+});
+
+describe("hesap: bot koruması", () => {
+  beforeEach(() => { vi.stubEnv("NEXT_PUBLIC_BOT_PROTECTION", "1"); vi.mocked(checkBotId).mockClear(); });
+  afterEach(() => { vi.unstubAllEnvs(); vi.mocked(checkBotId).mockResolvedValue({ isBot: false } as never); });
+
+  it("botu kayıt, giriş ve mail gönderen uçlarda durdurur", async () => {
+    vi.mocked(checkBotId).mockResolvedValue({ isBot: true } as never);
+    for (const path of BOT_PROTECTED_PATHS) {
+      const response = await post(path, { email: "bot@test.dev", password: PASSWORD, name: "Bot", otp: "123456", type: "sign-in" });
+      expect(response.status, path).toBe(403);
+    }
+    expect(await query(`select 1 from "user" where "email" = 'bot@test.dev'`)).toHaveLength(0);
+  });
+
+  it("insanı ve kontrol servisi çalışmazken kimseyi engellemez", async () => {
+    await newUser();
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.mocked(checkBotId).mockRejectedValue(new Error("servis yok"));
+    await newUser();
+    expect(checkBotId).toHaveBeenCalledTimes(2);
+    log.mockRestore();
+  });
+
+  it("Vercel dışında çalışmaz", async () => {
+    vi.stubEnv("NEXT_PUBLIC_BOT_PROTECTION", "");
+    await newUser();
+    expect(checkBotId).not.toHaveBeenCalled();
   });
 });
 
