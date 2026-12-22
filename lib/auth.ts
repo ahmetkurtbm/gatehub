@@ -6,6 +6,7 @@ import { betterAuth } from "better-auth";
 import { nextCookies } from "better-auth/next-js";
 import { admin, jwt, twoFactor } from "better-auth/plugins";
 import { DEMO_BLOCKED_MESSAGE, DEMO_BLOCKED_PATHS, assertLoginNotLocked, isDemoAccount, recordLoginFailure, resetLoginFailures } from "@/lib/account-guard";
+import { APP_NAME } from "@/lib/app-name";
 import { recordAudit } from "@/lib/audit";
 import { registerLoginDevice } from "@/lib/device-security";
 import { sendPasswordResetEmail, sendVerificationEmail } from "@/lib/email";
@@ -49,7 +50,7 @@ function assertStrongPassword(password: unknown) {
 }
 
 export const auth = betterAuth({
-  appName: "GateHub",
+  appName: APP_NAME,
   baseURL: process.env.BETTER_AUTH_URL ?? "http://localhost:3000",
   secret: authSecret(),
   trustedOrigins,
@@ -114,7 +115,7 @@ export const auth = betterAuth({
   },
   advanced: {
     useSecureCookies: process.env.NODE_ENV === "production",
-    cookiePrefix: "gatehub",
+    cookiePrefix: "auth",
     ...(trustedProxies.length > 0 ? { ipAddress: { trustedProxies } } : {}),
   },
   databaseHooks: {
@@ -180,7 +181,7 @@ export const auth = betterAuth({
   },
   plugins: [
     admin({ defaultRole: "user", adminRoles: ["admin"], adminUserIds }),
-    twoFactor({ issuer: "GateHub", allowPasswordless: true, accountLockout: { enabled: true, maxFailedAttempts: 5, durationSeconds: 900 } }),
+    twoFactor({ issuer: APP_NAME, allowPasswordless: true, accountLockout: { enabled: true, maxFailedAttempts: 5, durationSeconds: 900 } }),
     jwt(),
     oauthProvider({
       loginPage: "/login",

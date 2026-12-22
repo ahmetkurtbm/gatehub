@@ -2,7 +2,7 @@ import { registerOTel } from "@vercel/otel";
 
 export async function register() {
   registerOTel({
-    serviceName: process.env.OTEL_SERVICE_NAME ?? "gatehub",
+    serviceName: process.env.OTEL_SERVICE_NAME ?? "auth",
   });
 
   // @vercel/otel only wires up traces, so logs are registered separately.
@@ -23,7 +23,7 @@ export async function register() {
   logs.setGlobalLoggerProvider(
     new LoggerProvider({
       resource: resourceFromAttributes({
-        "service.name": process.env.OTEL_SERVICE_NAME ?? "gatehub",
+        "service.name": process.env.OTEL_SERVICE_NAME ?? "auth",
       }),
       processors: [new BatchLogRecordProcessor({ exporter: new OTLPLogExporter() })],
     }),

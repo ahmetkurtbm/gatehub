@@ -22,7 +22,7 @@ function emit(level: LogLevel, message: string, attributes: Record<string, unkno
   const ctx = span?.spanContext();
 
   try {
-    logs.getLogger("gatehub").emit({
+    logs.getLogger("auth").emit({
       severityNumber: SEVERITY[level],
       severityText: level.toUpperCase(),
       body: message,

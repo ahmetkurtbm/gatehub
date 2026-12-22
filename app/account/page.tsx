@@ -1,10 +1,13 @@
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
-import { AppHeader } from "@/components/app-header";
 import { AccountCenter } from "@/components/account-center";
 import { AdvancedSecurity } from "@/components/advanced-security";
+import { AppShell } from "@/components/app-shell";
+import { PageHead } from "@/components/ui";
 import { auth, isAdminUser } from "@/lib/auth";
 import { parseList, query } from "@/lib/db";
+
+export const metadata = { title: "Hesap ve güvenlik" };
 
 export default async function AccountPage() {
   const session = await auth.api.getSession({ headers: await headers() });
@@ -17,5 +20,32 @@ export default async function AccountPage() {
       `select c."id", c."clientId", o."name" as "clientName", c."scopes", c."updatedAt" from "oauthConsent" c left join "oauthClient" o on o."clientId" = c."clientId" where c."userId" = $1 order by c."updatedAt" desc`, [session.user.id]),
   ]);
   const hasPassword = accounts.some((account) => account.providerId === "credential");
-  return <main className="app-shell"><AppHeader current="account" name={session.user.name} email={session.user.email} isAdmin={isAdminUser(session.user)}/><div className="app-container"><section className="app-page-head"><div><span className="app-eyebrow">Hesap merkezi</span><h1>Hesap ve güvenlik</h1><p>Profilini, giriş yöntemlerini, uygulama izinlerini ve açık oturumlarını yönet.</p></div></section><AccountCenter name={session.user.name} email={session.user.email} accounts={accounts.map(a=>({...a,createdAt:a.createdAt.toISOString()}))} sessions={sessions.map(s=>({...s,createdAt:s.createdAt.toISOString(),expiresAt:s.expiresAt.toISOString(),current:s.token===session.session.token}))} permissions={consents.map(c=>({id:c.id,name:c.clientName??c.clientId,scopes:parseList(c.scopes),updatedAt:c.updatedAt.toISOString()}))}/><AdvancedSecurity enabled={Boolean(session.user.twoFactorEnabled)} hasPassword={hasPassword}/></div></main>;
+
+  return (
+    <AppShell current="account" name={session.user.name} email={session.user.email} isAdmin={isAdminUser(session.user)}>
+      <PageHead title="Hesap ve güvenlik">Profilini, giriş yöntemlerini, uygulama izinlerini ve açık oturumlarını yönet.</PageHead>
+      <div className="stack">
+        <AccountCenter
+          name={session.user.name}
+          email={session.user.email}
+          providers={accounts.map((account) => account.providerId)}
+          sessions={sessions.map((item) => ({
+            id: item.id,
+            token: item.token,
+            userAgent: item.userAgent,
+            ipAddress: item.ipAddress,
+            createdAt: item.createdAt.toISOString(),
+            current: item.token === session.session.token,
+          }))}
+          permissions={consents.map((consent) => ({
+            id: consent.id,
+            name: consent.clientName ?? consent.clientId,
+            scopes: parseList(consent.scopes),
+            updatedAt: consent.updatedAt.toISOString(),
+          }))}
+        />
+        <AdvancedSecurity enabled={Boolean(session.user.twoFactorEnabled)} hasPassword={hasPassword} />
+      </div>
+    </AppShell>
+  );
 }

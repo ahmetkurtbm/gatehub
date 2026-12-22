@@ -1,6 +1,7 @@
 import "server-only";
 
 import nodemailer from "nodemailer";
+import { APP_NAME } from "@/lib/app-name";
 import { isDemoMode } from "@/lib/db";
 
 function escapeHtml(value: string) {
@@ -21,7 +22,7 @@ async function sendEmail(to: string, subject: string, intro: string, url: string
   const apiKey = process.env.RESEND_API_KEY;
   const from = process.env.EMAIL_FROM;
 
-  const html = `<div style="font-family:Arial,sans-serif;max-width:560px;margin:auto;padding:32px;color:#10233f"><h1 style="color:#1769e0">GateHub</h1><p>Merhaba ${escapeHtml(intro)},</p><p>${escapeHtml(subject)}</p><p><a href="${escapeHtml(url)}" style="display:inline-block;padding:12px 18px;border-radius:10px;background:#1769e0;color:white;text-decoration:none;font-weight:700">${escapeHtml(button)}</a></p><p style="font-size:12px;color:#64748b">Bu isteği sen yapmadıysan e-postayı yok sayabilirsin.</p></div>`;
+  const html = `<div style="font-family:Arial,sans-serif;max-width:560px;margin:auto;padding:32px;color:#16211b"><h1 style="color:#17713f">${APP_NAME}</h1><p>Merhaba ${escapeHtml(intro)},</p><p>${escapeHtml(subject)}</p><p><a href="${escapeHtml(url)}" style="display:inline-block;padding:12px 18px;border-radius:8px;background:#17713f;color:white;text-decoration:none;font-weight:700">${escapeHtml(button)}</a></p><p style="font-size:12px;color:#55635b">Bu isteği sen yapmadıysan e-postayı yok sayabilirsin.</p></div>`;
 
   if (gmailUser && gmailAppPassword) {
     const transporter = nodemailer.createTransport({
@@ -30,7 +31,7 @@ async function sendEmail(to: string, subject: string, intro: string, url: string
     });
 
     await transporter.sendMail({
-      from: process.env.GMAIL_FROM ?? `GateHub <${gmailUser}>`,
+      from: process.env.GMAIL_FROM ?? `${APP_NAME} <${gmailUser}>`,
       to,
       subject,
       html,
@@ -42,7 +43,7 @@ async function sendEmail(to: string, subject: string, intro: string, url: string
     if (process.env.NODE_ENV === "production") {
       throw new Error("Gmail SMTP veya Resend e-posta servisi yapılandırılmalıdır.");
     }
-    console.info(`[GateHub e-posta önizleme] ${subject}: ${url}`);
+    console.info(`[e-posta önizleme] ${subject}: ${url}`);
     return;
   }
 

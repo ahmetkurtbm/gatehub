@@ -323,6 +323,13 @@ describe("yardımcılar", () => {
     expect(parseList(null)).toEqual([]);
   });
 
+  it("bütün tarih sütunları saat dilimlidir", async () => {
+    const naive = await query(
+      `select "table_name", "column_name" from information_schema.columns where "table_schema" = 'public' and "data_type" = 'timestamp without time zone'`,
+    );
+    expect(naive).toEqual([]);
+  });
+
   it("isAdminUser yalnızca admin rolünü kabul eder", () => {
     expect(isAdminUser({ id: "1", role: "admin" })).toBe(true);
     expect(isAdminUser({ id: "1", role: "user" })).toBe(false);

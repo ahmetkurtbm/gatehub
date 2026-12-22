@@ -4,23 +4,25 @@ import { randomUUID } from "node:crypto";
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import type { PGlite } from "@electric-sql/pglite";
+import { attachDatabasePool } from "@vercel/functions";
 import { hashPassword } from "better-auth/crypto";
 import { PGliteDialect } from "kysely-pglite-dialect";
 import { Pool } from "pg";
 
 /**
  * Plain SQL instead of an ORM. The same queries run on:
- *  - DATABASE_URL set   → PostgreSQL through `pg` (local Docker). Schema comes
- *                          from db/migrations via `npm run db:setup`.
+ *  - DATABASE_URL set   → PostgreSQL through `pg` (Neon in production, Docker
+ *                          locally). Schema comes from db/migrations: on every
+ *                          production deploy, or via `npm run db:setup` locally.
  *  - DATABASE_URL empty → demo mode: PGlite (Postgres in WASM) inside the
  *                          server process, migrated and seeded with a demo
- *                          account on first use. The public Vercel demo.
+ *                          account on first use. Vercel previews and local demos.
  *
  * better-auth talks to the same database: a pg Pool in real mode, a Kysely
  * dialect wrapping PGlite in demo mode.
  */
 
-export const DEMO_ACCOUNT = { email: "demo@gatehub.dev", password: "DemoGateHub2026", name: "Demo Yönetici" };
+export const DEMO_ACCOUNT = { email: "demo@example.com", password: "DemoHesap2026", name: "Demo Yönetici" };
 
 export function isDemoMode() {
   return !process.env.DATABASE_URL;
@@ -44,10 +46,10 @@ async function seedDemo(db: PGlite) {
   );
 }
 
-const cache = globalThis as { __gatehubDemo?: Promise<PGlite>; __gatehubPool?: Pool };
+const cache = globalThis as { __authDemo?: Promise<PGlite>; __authPool?: Pool };
 
 function demoDatabase() {
-  cache.__gatehubDemo ??= (async () => {
+  cache.__authDemo ??= (async () => {
     const { PGlite } = await import("@electric-sql/pglite");
     const db = await PGlite.create();
     const migrations = readdirSync(join(DB_DIR, "migrations")).filter((f) => f.endsWith(".sql")).sort();
@@ -55,12 +57,19 @@ function demoDatabase() {
     await seedDemo(db);
     return db;
   })();
-  return cache.__gatehubDemo;
+  return cache.__authDemo;
 }
 
 function pool() {
-  cache.__gatehubPool ??= new Pool({ connectionString: process.env.DATABASE_URL, max: 5 });
-  return cache.__gatehubPool;
+  if (!cache.__authPool) {
+    const created = new Pool({ connectionString: process.env.DATABASE_URL, max: 5, idleTimeoutMillis: 5_000, connectionTimeoutMillis: 10_000 });
+    // Neon closes idle connections when it goes to sleep; unhandled, that would crash the process.
+    created.on("error", (error) => console.error("Boştaki veritabanı bağlantısı kapandı:", error.message));
+    // On Vercel, closes idle connections before the function is suspended. No-op elsewhere.
+    attachDatabasePool(created);
+    cache.__authPool = created;
+  }
+  return cache.__authPool;
 }
 
 /** Waits for the demo database (migrations + seed) before every query. */

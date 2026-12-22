@@ -1,7 +1,9 @@
 "use client";
 
 import { useState } from "react";
+import { Button, Notice } from "@/components/ui";
 import { authClient } from "@/lib/auth-client";
+import { authErrorMessage } from "@/lib/auth-errors";
 
 export function ConsentActions({ scope }: { scope?: string }) {
   const [loading, setLoading] = useState<"accept" | "deny" | null>(null);
@@ -17,7 +19,7 @@ export function ConsentActions({ scope }: { scope?: string }) {
     });
 
     if (result.error) {
-      setError(result.error.message ?? "İzin tercihi kaydedilemedi.");
+      setError(authErrorMessage(result.error, "İzin tercihi kaydedilemedi."));
       setLoading(null);
       return;
     }
@@ -32,24 +34,14 @@ export function ConsentActions({ scope }: { scope?: string }) {
   }
 
   return (
-    <div className="consent-actions">
-      <button
-        className="primary-button"
-        type="button"
-        onClick={() => decide(true)}
-        disabled={loading !== null}
-      >
+    <div className="form">
+      {error && <Notice tone="red">{error}</Notice>}
+      <Button variant="primary" full disabled={loading !== null} onClick={() => decide(true)}>
         {loading === "accept" ? "Bağlanıyor…" : "İzin ver ve devam et"}
-      </button>
-      <button
-        className="secondary-button"
-        type="button"
-        onClick={() => decide(false)}
-        disabled={loading !== null}
-      >
+      </Button>
+      <Button full disabled={loading !== null} onClick={() => decide(false)}>
         {loading === "deny" ? "Reddediliyor…" : "Reddet"}
-      </button>
-      {error && <p className="error-message">{error}</p>}
+      </Button>
     </div>
   );
 }

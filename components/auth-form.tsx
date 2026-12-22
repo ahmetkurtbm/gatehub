@@ -3,7 +3,9 @@
 import Link from "next/link";
 import { FormEvent, useState } from "react";
 import { useSearchParams } from "next/navigation";
+import { Button, Field, Notice } from "@/components/ui";
 import { authClient } from "@/lib/auth-client";
+import { authErrorMessage } from "@/lib/auth-errors";
 
 type DemoAccount = { email: string; password: string };
 
@@ -36,7 +38,7 @@ export function AuthForm({ googleEnabled, demo }: { googleEnabled: boolean; demo
     }
 
     if (result.error) {
-      setError(result.error.message ?? "Uygulama bağlantısı tamamlanamadı.");
+      setError(authErrorMessage(result.error, "Uygulama bağlantısı tamamlanamadı."));
       return true;
     }
 
@@ -56,7 +58,7 @@ export function AuthForm({ googleEnabled, demo }: { googleEnabled: boolean; demo
       : await authClient.signIn.email({ email: submittedEmail, password, callbackURL: isOAuthFlow ? window.location.href : "/dashboard" });
 
     // In the demo there is no e-mail verification, so a new account is signed in right away.
-    if (result.error) setError(result.error.message ?? "İşlem tamamlanamadı.");
+    if (result.error) setError(authErrorMessage(result.error, "İşlem tamamlanamadı."));
     else if (action === "register" && !demo) setMessage("Doğrulama bağlantısını e-posta adresine gönderdik.");
     else if (isOAuthFlow) {
       const handled = await continueOAuthFlow(redirectUrl(result.data));
@@ -72,7 +74,7 @@ export function AuthForm({ googleEnabled, demo }: { googleEnabled: boolean; demo
     }
     setLoading(true); setError(null); setMessage(null);
     const result = await authClient.sendVerificationEmail({ email: email.trim(), callbackURL: "/dashboard" });
-    if (result.error) setError(result.error.message ?? "Doğrulama e-postası gönderilemedi.");
+    if (result.error) setError(authErrorMessage(result.error, "Doğrulama e-postası gönderilemedi."));
     else setMessage("Yeni doğrulama bağlantısını e-posta adresine gönderdik.");
     setLoading(false);
   }
@@ -82,36 +84,48 @@ export function AuthForm({ googleEnabled, demo }: { googleEnabled: boolean; demo
     const result = await authClient.signIn.social({ provider: "google", callbackURL: isOAuthFlow ? window.location.href : "/dashboard" });
     const nextUrl = redirectUrl(result.data);
     if (isOAuthFlow && nextUrl) window.location.assign(nextUrl);
-    if (result.error) { setError(result.error.message ?? "Google girişi başlatılamadı."); setLoading(false); }
+    if (result.error) { setError(authErrorMessage(result.error, "Google girişi başlatılamadı.")); setLoading(false); }
   }
 
+  const isLogin = mode === "login";
+
   return (
-    <div>
+    <>
       {demo && (
-        <div className="auth-demo">
+        <div className="demo-box">
           <p><strong>Demo sürümü.</strong> Veriler geçicidir; e-posta doğrulaması kapalıdır.</p>
-          <button type="button" className="auth-submit" disabled={loading} onClick={() => authenticate("login", demo.email, demo.password)}>Demo hesabıyla gir</button>
+          <Button full disabled={loading} onClick={() => authenticate("login", demo.email, demo.password)}>Demo hesabıyla gir</Button>
         </div>
       )}
-      <div className="auth-tabs" role="tablist">
-        <button className={mode === "login" ? "active" : ""} onClick={() => setMode("login")} type="button">Giriş yap</button>
-        <button className={mode === "register" ? "active" : ""} onClick={() => setMode("register")} type="button">Kayıt ol</button>
+      <div className="segmented" role="group" aria-label="Giriş veya kayıt">
+        <button type="button" aria-pressed={isLogin} onClick={() => setMode("login")}>Giriş yap</button>
+        <button type="button" aria-pressed={!isLogin} onClick={() => setMode("register")}>Kayıt ol</button>
       </div>
-      <form className="auth-fields" onSubmit={submit}>
-        {mode === "register" && <label>Ad soyad<input name="name" autoComplete="name" required minLength={2} /></label>}
-        <label>E-posta<input name="email" type="email" autoComplete="email" value={email} onChange={(event) => setEmail(event.target.value)} required /></label>
-        <label>Parola<input name="password" type="password" autoComplete={mode === "login" ? "current-password" : "new-password"} required minLength={12} maxLength={128} /></label>
-        {mode === "register" && <p className="field-help">En az 12 karakter; büyük harf, küçük harf ve rakam.</p>}
-        {mode === "login" && <Link className="auth-forgot" href="/forgot-password">Şifremi unuttum</Link>}
-        <button className="auth-submit" disabled={loading} type="submit">{loading ? "Lütfen bekle…" : mode === "login" ? "Giriş yap" : "Hesap oluştur"}</button>
-        {mode === "register" && <button className="auth-resend-button" disabled={loading || !email} type="button" onClick={resendVerification}>Doğrulama e-postasını tekrar gönder</button>}
+      <form className="form" onSubmit={submit}>
+        {!isLogin && <Field label="Ad soyad" name="name" autoComplete="name" required minLength={2} />}
+        <Field label="E-posta" name="email" type="email" autoComplete="email" value={email} onChange={(event) => setEmail(event.target.value)} required />
+        <Field
+          label="Parola"
+          name="password"
+          type="password"
+          autoComplete={isLogin ? "current-password" : "new-password"}
+          hint={isLogin ? undefined : "En az 12 karakter; büyük harf, küçük harf ve rakam."}
+          required
+          minLength={12}
+          maxLength={128}
+        />
+        {error && <Notice tone="red">{error}</Notice>}
+        {message && <Notice tone="green">{message}</Notice>}
+        <Button variant="primary" full type="submit" disabled={loading}>
+          {loading ? "Lütfen bekle…" : isLogin ? "Giriş yap" : "Hesap oluştur"}
+        </Button>
+        {isLogin && <Link className="auth-link" href="/forgot-password">Parolamı unuttum</Link>}
+        {!isLogin && !demo && (
+          <Button variant="text" disabled={loading || !email} onClick={resendVerification}>Doğrulama e-postasını tekrar gönder</Button>
+        )}
       </form>
-      <div className="auth-divider"><span>veya</span></div>
-      <button className="google-button" type="button" onClick={googleSignIn} disabled={!googleEnabled || loading}><GoogleIcon />Google ile devam et</button>
-      {!googleEnabled && <p className="login-config-note">Google girişi henüz yapılandırılmamış.</p>}
-      {message && <p className="success-message">{message}</p>}
-      {error && <p className="error-message">{error}</p>}
-    </div>
+      {googleEnabled && <Button full disabled={loading} onClick={googleSignIn}><GoogleIcon />Google ile devam et</Button>}
+    </>
   );
 }
 

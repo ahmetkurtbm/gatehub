@@ -1,15 +1,18 @@
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
-import { Brand } from "@/components/brand";
+import { Check } from "lucide-react";
+import { AuthCard } from "@/components/auth-card";
 import { ConsentActions } from "@/components/consent-actions";
 import { auth } from "@/lib/auth";
 
 const scopeLabels: Record<string, string> = {
-  openid: "GateHub kimlik numaranı doğrulama",
+  openid: "Kimlik numaranı doğrulama",
   profile: "Adını ve profil fotoğrafını görme",
   email: "E-posta adresini görme",
   offline_access: "Sen çevrimdışıyken oturumu yenileme",
 };
+
+export const metadata = { title: "Erişim izni" };
 
 export default async function ConsentPage({
   searchParams,
@@ -55,31 +58,16 @@ export default async function ConsentPage({
   const scopes = scope.split(" ").filter(Boolean);
 
   return (
-    <main className="auth-shell">
-      <div className="auth-backdrop" aria-hidden="true" />
-      <section className="auth-card consent-card">
-        <Brand />
-        <div className="auth-copy">
-          <span className="status-pill">Erişim isteği</span>
-          <h1>&ldquo;{clientName}&rdquo; hesabına erişmek istiyor</h1>
-          <p>
-            Aşağıdaki bilgilere erişmek için izin istiyor.
-          </p>
-        </div>
+    <AuthCard title={`${clientName} hesabına erişmek istiyor`} description={`${session.user.email} hesabıyla devam ediyorsun.`}>
+      <div>
+        <p className="mb-3 text-sm font-semibold">Şunlara izin vermiş olursun:</p>
         <ul className="scope-list">
           {scopes.map((item) => (
-            <li key={item}>
-              <span className="scope-check">✓</span>
-              <span>{scopeLabels[item] ?? item}</span>
-            </li>
+            <li key={item}><Check size={18} aria-hidden="true" />{scopeLabels[item] ?? item}</li>
           ))}
         </ul>
-        <div className="signed-in-as">
-          <span>Şu hesapla devam ediyorsun</span>
-          <strong>{session.user.email}</strong>
-        </div>
-        <ConsentActions scope={scope} />
-      </section>
-    </main>
+      </div>
+      <ConsentActions scope={scope} />
+    </AuthCard>
   );
 }
