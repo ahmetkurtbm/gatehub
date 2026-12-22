@@ -12,7 +12,7 @@ input[type="checkbox"] { width: 18px; height: 18px; accent-color: var(--green); 
 time, .tabular { font-variant-numeric: tabular-nums; }
 
 /* Giriş, parola ve izin ekranları */
-.auth-page { position: relative; isolation: isolate; display: grid; place-items: center; min-height: 100dvh; padding: 32px 16px; background: var(--pine); }
+.auth-page { position: relative; isolation: isolate; display: grid; place-items: center; min-height: 100dvh; padding: 32px 16px; background: #2b2b2b; }
 .auth-card { display: grid; gap: 24px; width: 100%; max-width: 420px; padding: 32px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
 .auth-card h1 { font-size: 24px; }
 .auth-card header p { margin-top: 6px; color: var(--text-muted); font-size: 15px; }

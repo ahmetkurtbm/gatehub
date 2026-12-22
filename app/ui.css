@@ -21,7 +21,7 @@
   --red-dark: #9f1c20;
   --red-soft: #fceceb;
 
-  /* Menü ve giriş ekranlarının zemini */
+  /* Menünün zemini */
   --pine: #0f3d26;
   --pine-active: #1d5a3a;
   --pine-line: #3b7355;
@@ -45,7 +45,7 @@
   background: linear-gradient(var(--veil), var(--veil)), url("./background.webp") center / cover no-repeat;
 }
 .shell::before { left: 232px; }
-.auth-page::before { --veil: rgb(15 61 38 / 55%); }
+.auth-page::before { --veil: rgb(20 20 20 / 15%); }
 
 /* Buton */
 .btn {
