@@ -5,13 +5,13 @@ import { headers } from "next/headers";
 import { isDemoMode, parseList, query } from "@/lib/db";
 import type { SiteInput } from "@/lib/site-input";
 
-export type Site = SiteInput & { id: string; clientId: string; open: boolean; logoVersion: string | null };
+export type Site = SiteInput & { id: string; clientId: string; open: boolean; logoVersion: string | null; backgroundVersion: string | null };
 export type SiteRole = "user" | "admin";
 export type SiteMember = { email: string; name: string | null; role: SiteRole; blocked: boolean; joinedAt: Date | null };
 
 type SiteRow = Omit<Site, "publicPaths"> & { publicPaths: string };
 
-const COLUMNS = `"id", "clientId", "name", "url", "color", "open", "membership", "publicPaths", left(md5("logo"), 12) as "logoVersion"`;
+const COLUMNS = `"id", "clientId", "name", "url", "color", "open", "membership", "publicPaths", left(md5("logo"), 12) as "logoVersion", "backgroundVersion"`;
 const toSite = (row: SiteRow): Site => ({ ...row, publicPaths: parseList(row.publicPaths) });
 
 export async function listSites() {
@@ -29,6 +29,7 @@ export async function findSite(by: "id" | "clientId", value: string): Promise<Si
 /** gate giriş dönüşünü hep bu adreste karşılar. */
 export const callbackUrl = (siteUrl: string) => `${siteUrl}/gate/callback`;
 export const logoUrl = (site: Site) => (site.logoVersion ? `/api/sites/${site.id}/logo?v=${site.logoVersion}` : null);
+export const backgroundUrl = (site: Site) => (site.backgroundVersion ? `/api/sites/${site.id}/background?v=${site.backgroundVersion}` : null);
 
 /**
  * Var olan bir uygulamayı siteye çevirir. "metadata" giriş anında kimlik kartına (ID token)
@@ -70,14 +71,18 @@ export async function deleteSite(id: string) {
   return rows.length > 0;
 }
 
-export async function saveLogo(id: string, logo: { bytes: Uint8Array; type: string } | null) {
-  const rows = await query(`update "site" set "logo" = $2, "logoType" = $3, "updatedAt" = now() where "id" = $1 returning 1`, [id, logo && Buffer.from(logo.bytes), logo?.type ?? null]);
-  return rows.length > 0;
+/** Resmin sürümü adresinde yazar: resim değişince tarayıcı yenisini alır. Sütun adları yalnızca bu listeden gelir. */
+export type SiteImage = "logo" | "background";
+
+export async function saveImage(id: string, image: SiteImage, file: { bytes: Uint8Array; type: string } | null) {
+  const bytes = file && Buffer.from(file.bytes);
+  const version = image === "background" ? `, "backgroundVersion" = left(md5($2::bytea), 12)` : "";
+  return (await query(`update "site" set "${image}" = $2, "${image}Type" = $3${version}, "updatedAt" = now() where "id" = $1 returning 1`, [id, bytes, file?.type ?? null])).length > 0;
 }
 
-export async function readLogo(id: string) {
-  const [row] = await query<{ logo: Uint8Array | null; logoType: string | null }>(`select "logo", "logoType" from "site" where "id" = $1`, [id]);
-  return row?.logo && row.logoType ? { bytes: new Uint8Array(row.logo), type: row.logoType } : null;
+export async function readImage(id: string, image: SiteImage) {
+  const [row] = await query<{ bytes: Uint8Array | null; type: string | null }>(`select "${image}" as "bytes", "${image}Type" as "type" from "site" where "id" = $1`, [id]);
+  return row?.bytes && row.type ? { bytes: new Uint8Array(row.bytes), type: row.type } : null;
 }
 
 /* Üyeler */

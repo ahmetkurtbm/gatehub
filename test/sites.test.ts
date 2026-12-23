@@ -13,6 +13,7 @@ import { signJWT } from "better-auth/crypto";
 import { GET as siteInfo } from "@/app/api/site-info/route";
 import { DELETE as deleteSiteRoute, PATCH as patchSite } from "@/app/api/sites/[id]/route";
 import { GET as getLogo, PUT as putLogo } from "@/app/api/sites/[id]/logo/route";
+import { DELETE as deleteBackground, GET as getBackground, PUT as putBackground } from "@/app/api/sites/[id]/background/route";
 import { DELETE as deleteMember, POST as postMember, PUT as putMember } from "@/app/api/sites/[id]/members/route";
 import { POST as addSite } from "@/app/api/sites/route";
 import { DELETE as deleteClient, PATCH as patchClient } from "@/app/api/oauth-clients/[id]/route";
@@ -274,8 +275,9 @@ describe("site yönetimi", () => {
         addSite(json(settings())), patchSite(json({ open: false }), params(site.id)), deleteSiteRoute(json({}), params(site.id)),
         putMember(json({ email: "a@b.co", role: "admin", blocked: false }), params(site.id)), deleteMember(json({ email: "a@b.co" }), params(site.id)),
         putLogo(new Request("http://x", { method: "PUT", body: "x" }), params(site.id)),
+        putBackground(new Request("http://x", { method: "PUT", body: "x" }), params(site.id)), deleteBackground(new Request("http://x"), params(site.id)),
       ]);
-      expect(responses.map((response) => response.status)).toEqual(Array(6).fill(403));
+      expect(responses.map((response) => response.status)).toEqual(Array(8).fill(403));
     }
   });
 
@@ -318,6 +320,26 @@ describe("site yönetimi", () => {
     const logo = await getLogo(new Request("http://x"), params(site.id));
     expect(logo.headers.get("content-type")).toBe("image/png");
     expect(new Uint8Array(await logo.arrayBuffer())).toEqual(png);
+  });
+
+  it("arka plan resmi siteye özeldir, değişince adresi de değişir", async () => {
+    const [site, other] = [await newSite(), await newSite()];
+    const upload = (bytes: Uint8Array<ArrayBuffer>) => putBackground(new Request("http://x", { method: "PUT", body: bytes }), params(site.id));
+    const version = async (id: string) => (await findSite("id", id))!.backgroundVersion;
+    const jpg = (last: number) => new Uint8Array([0xff, 0xd8, 0xff, last]);
+    expect((await upload(new Uint8Array(1025 * 1024))).status).toBe(413);
+    expect((await upload(jpg(1))).status).toBe(200);
+    const first = await version(site.id);
+    expect(first).toMatch(/^[0-9a-f]{12}$/);
+    expect(await version(other.id)).toBeNull();
+    const image = await getBackground(new Request("http://x"), params(site.id));
+    expect(new Uint8Array(await image.arrayBuffer())).toEqual(jpg(1));
+    expect((await getLogo(new Request("http://x"), params(site.id))).status).toBe(404);
+    await upload(jpg(2));
+    expect(await version(site.id)).not.toBe(first);
+    expect((await deleteBackground(new Request("http://x"), params(site.id))).status).toBe(200);
+    expect(await version(site.id)).toBeNull();
+    expect((await getBackground(new Request("http://x"), params(site.id))).status).toBe(404);
   });
 
   it("gate'e yalnızca görünen bilgileri verir", async () => {

@@ -19,7 +19,7 @@ auth (eski adıyla GateHub), birden fazla uygulama için merkezi kimlik doğrula
 Her müşteri sitesi kendi gate'iyle çalışır, hepsi buradaki **Siteler** sayfasından yönetilir (yalnızca auth yöneticisi görür).
 
 - **Yeni site:** Siteler → Yeni site. Çıkan Client ID ve secret o sitenin gate projesine yazılır. Var olan bir uygulama da siteye bağlanabilir.
-- **Görünüm:** Giriş sayfası ve e-postalar sitenin adını, logosunu ve rengini kullanır.
+- **Görünüm:** Giriş sayfası ve e-postalar sitenin adını, logosunu ve rengini kullanır. Giriş sayfasının arka plan resmi de siteye özeldir.
 - **Üyelik:** "Herkes üye olabilir" ya da "Yalnızca davet ettiklerim". Yetki siteye özeldir: bir sitenin yöneticisi başka sitede sıradan üyedir. auth yöneticisi her sitede yöneticidir.
 - **Girişsiz sayfalar:** `/` yalnızca ana sayfa, `/*` bütün site, `/blog` o adres ve altı. Bu sayfalar yalnızca okunur; form göndermek giriş ister.
 - **Kapatma:** Site kapatılınca ziyaretçi "Site şu an kapalı" yazısını görür, veriler silinmez.

@@ -2,13 +2,13 @@ import { headers } from "next/headers";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { AppShell } from "@/components/app-shell";
-import { SiteDelete, SiteLogo, SiteMembers, SiteSecret, SiteToggle } from "@/components/site-controls";
+import { SiteBackground, SiteDelete, SiteLogo, SiteMembers, SiteSecret, SiteToggle } from "@/components/site-controls";
 import { SiteForm } from "@/components/site-form";
 import { Badge, Card, PageHead } from "@/components/ui";
 import { maskEmail } from "@/lib/account-guard";
 import { auth, isAdminUser } from "@/lib/auth";
 import { isDemoMode } from "@/lib/db";
-import { findSite, listMembers, logoUrl } from "@/lib/sites";
+import { findSite, listMembers, logoUrl, backgroundUrl } from "@/lib/sites";
 
 export const metadata = { title: "Site" };
 
@@ -43,6 +43,7 @@ export default async function SitePage({ params, searchParams }: { params: Promi
           <div className="stack">
             <Card title="Ayarlar"><SiteForm key={id} site={{ id, name, url, color, membership, publicPaths }} /></Card>
             <Card title="Logo" description="Giriş sayfasında ve e-postalarda görünür."><SiteLogo id={id} logo={logoUrl(site)} /></Card>
+            <Card title="Arka plan resmi" description="Giriş sayfasında kutunun arkasında görünür. Resim yoksa sitenin açık rengi kullanılır."><SiteBackground id={id} background={backgroundUrl(site)} /></Card>
             <Card title="Giriş bağlantısı" description="Sitenin gate projesindeki AUTH_CLIENT_ID değeri.">
               <div className="form"><code>{site.clientId}</code><SiteSecret clientId={site.clientId} /></div>
             </Card>

@@ -3,6 +3,7 @@
 import { ChangeEvent, FormEvent, useState } from "react";
 import { useRouter } from "next/navigation";
 import { sendJson } from "@/components/send-json";
+import { shrinkImage } from "@/components/shrink-image";
 import { Badge, Button, Empty, Field, Notice, SelectField } from "@/components/ui";
 
 /** İstek sürerken düğmeleri kilitler, hatayı saklar, bitince sayfayı yeniler. */
@@ -66,6 +67,30 @@ export function SiteLogo({ id, logo }: { id: string; logo: string | null }) {
       {logo && <div className="actions"><img className="brand-logo" src={logo} alt="Sitenin logosu" /><Button variant="text" disabled={busy} onClick={() => run(`/api/sites/${id}/logo`, "DELETE")}>Logoyu kaldır</Button></div>}
       <Field label={logo ? "Yeni logo seç" : "Logo seç"} type="file" accept="image/png,image/jpeg" disabled={busy} onChange={upload} hint="PNG ya da JPG, en fazla 200 KB." />
       {error && <Notice tone="red">{error}</Notice>}
+    </div>
+  );
+}
+
+export function SiteBackground({ id, background }: { id: string; background: string | null }) {
+  const { busy, error, run } = useRequest();
+  const [fileError, setFileError] = useState<string | null>(null);
+  const url = `/api/sites/${id}/background`;
+  async function upload(event: ChangeEvent<HTMLInputElement>) {
+    const input = event.currentTarget;
+    const file = input.files?.[0];
+    if (!file) return;
+    setFileError(null);
+    const image = await shrinkImage(file);
+    if (image) await run(url, "PUT", image);
+    else setFileError("Resim açılamadı. PNG ya da JPG seç.");
+    input.value = "";
+  }
+  return (
+    <div className="form">
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      {background && <><img className="background-preview" src={background} alt="Giriş sayfasının arka planı" /><div><Button variant="text" disabled={busy} onClick={() => run(url, "DELETE")}>Resmi kaldır</Button></div></>}
+      <Field label={background ? "Yeni resim seç" : "Resim seç"} type="file" accept="image/png,image/jpeg" disabled={busy} onChange={upload} hint="Yatay bir PNG ya da JPG. Büyük resim yüklenirken küçültülür." />
+      {(fileError ?? error) && <Notice tone="red">{fileError ?? error}</Notice>}
     </div>
   );
 }
