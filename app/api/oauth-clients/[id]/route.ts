@@ -1,5 +1,6 @@
 import { headers } from "next/headers";
 import type { NextRequest } from "next/server";
+import { fromAnotherSite } from "@/lib/admin-api";
 import { auth, isAdminUser } from "@/lib/auth";
 import { log } from "@/lib/otel-logs";
 import { query } from "@/lib/db";
@@ -19,7 +20,7 @@ export async function DELETE(
   const requestHeaders = await headers();
   const session = await auth.api.getSession({ headers: requestHeaders });
 
-  if (!session || !isAdminUser(session.user)) {
+  if (!session || !isAdminUser(session.user) || fromAnotherSite(requestHeaders)) {
     return new Response("Forbidden", { status: 403 });
   }
 
@@ -47,8 +48,9 @@ export async function DELETE(
 
 export async function PATCH(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const { id: clientId } = await params;
-  const session = await auth.api.getSession({ headers: await headers() });
-  if (!session || !isAdminUser(session.user)) return Response.json({ error: "Yetkisiz." }, { status: 403 });
+  const requestHeaders = await headers();
+  const session = await auth.api.getSession({ headers: requestHeaders });
+  if (!session || !isAdminUser(session.user) || fromAnotherSite(requestHeaders)) return Response.json({ error: "Yetkisiz." }, { status: 403 });
   const client = await findClient(clientId);
   if (!client || client.userId !== session.user.id) return Response.json({ error: "Bulunamadı." }, { status: 404 });
   if (await findSite("clientId", clientId)) return Response.json({ error: "Bu bağlantı Siteler sayfasından düzenlenir." }, { status: 409 });
@@ -63,7 +65,7 @@ export async function POST(_request: NextRequest, { params }: { params: Promise<
   const { id: clientId } = await params;
   const requestHeaders = await headers();
   const session = await auth.api.getSession({ headers: requestHeaders });
-  if (!session || !isAdminUser(session.user)) return Response.json({ error: "Yetkisiz." }, { status: 403 });
+  if (!session || !isAdminUser(session.user) || fromAnotherSite(requestHeaders)) return Response.json({ error: "Yetkisiz." }, { status: 403 });
   const client = await findClient(clientId);
   if (!client || client.userId !== session.user.id) return Response.json({ error: "Bulunamadı." }, { status: 404 });
   try {

@@ -8,7 +8,6 @@ import { DEMO_ACCOUNT, isDemoMode, query } from "@/lib/db";
  * demo mode it may look around but not change itself or act on other users.
  */
 export const DEMO_BLOCKED_PATHS = [
-  "/change-password",
   "/delete-user",
   "/two-factor/enable",
   "/two-factor/disable",

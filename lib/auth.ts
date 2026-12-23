@@ -1,6 +1,7 @@
 import "server-only";
 
 import { getOAuthProviderState, oauthProvider } from "@better-auth/oauth-provider";
+import { waitUntil } from "@vercel/functions";
 import { APIError, createAuthMiddleware, getSessionFromCtx } from "better-auth/api";
 import { betterAuth } from "better-auth";
 import { verifyJWT } from "better-auth/crypto";
@@ -42,7 +43,9 @@ const trustedProxies = (process.env.TRUSTED_PROXIES ?? "").split(",").map((proxy
 function authSecret() {
   const secret = process.env.BETTER_AUTH_SECRET;
   if (process.env.NODE_ENV === "production" && !secret) throw new Error("BETTER_AUTH_SECRET production ortamında zorunludur.");
-  return secret ?? "gatehub-development-secret-change-before-production";
+  const value = secret ?? "gatehub-development-secret-change-before-production";
+  // Demo yöneticisinin parolası herkese açıktır; demoda imzalanan hiçbir şey canlıda geçmemeli.
+  return isDemoMode() ? `${value}-demo` : value;
 }
 
 function assertStrongPassword(password: unknown): asserts password is string {
@@ -61,10 +64,23 @@ function assertStrongPassword(password: unknown): asserts password is string {
 }
 
 const twoFactorPlugin = twoFactor({ issuer: APP_NAME, allowPasswordless: true, accountLockout: { enabled: true, maxFailedAttempts: 5, durationSeconds: 900 } });
-// Eklenti ikinci adımı yalnızca parolalı girişte sorar; e-posta koduyla girişte de sorulsun.
+// Eklenti ikinci adımı yalnızca parolalı girişte sorar; e-posta kodu, Google ve GitHub ile girişte de sorulsun.
 const [twoFactorChallenge] = twoFactorPlugin.hooks.after;
 const isPasswordSignIn = twoFactorChallenge.matcher;
-twoFactorChallenge.matcher = (context) => isPasswordSignIn(context) || context.path === "/sign-in/email-otp";
+const isSocialReturn = (path?: string) => path === "/callback/:id";
+twoFactorChallenge.matcher = (context) => isPasswordSignIn(context) || context.path === "/sign-in/email-otp" || isSocialReturn(context.path);
+const askSecondStep = twoFactorChallenge.handler as unknown as (context: HookContext) => Promise<{ response?: unknown; headers?: Headers | null }>;
+type HookContext = { path?: string; context: { responseHeaders?: Headers } };
+twoFactorChallenge.handler = (async (context: HookContext) => {
+  const result = await askSecondStep(context);
+  if (!isSocialReturn(context.path) || !result.response) return result;
+  // Google/GitHub dönüşü sayfa geçişidir: JSON yerine ikinci adım sayfasına gider, girilen sitenin bilgisi adreste kalır.
+  const next = context.context.responseHeaders?.get("location");
+  const location = `/two-factor${next ? new URL(next, "http://localhost").search : ""}`;
+  const headers = new Headers(result.headers ?? undefined);
+  headers.set("location", location);
+  return { response: new APIError("FOUND", undefined, { location }), headers };
+}) as unknown as typeof twoFactorChallenge.handler;
 
 // E-posta kodu yalnızca giriş içindir; eklentinin parola ve e-posta değiştiren uçları kapalıdır.
 const unusedEmailOtpPaths = [
@@ -77,7 +93,7 @@ const unusedEmailOtpPaths = [
   "/email-otp/change-email",
 ];
 
-/** Doğrulama bağlantısı, kaydın yapıldığı tarayıcıda mı açıldı? */
+/** Bu tarayıcıda açılan hesabın kimliği: doğrulama bağlantısı, kaydın yapıldığı tarayıcıda mı açıldı? */
 const SIGN_UP_COOKIE = "auth.signed_up";
 
 /** Sitelerin giriş bağlantısı onu ekleyen yöneticinin hesabına bağlıdır; hesap yarım silinmesin diye en başta durdurulur. */
@@ -91,7 +107,8 @@ export const auth = betterAuth({
   secret: authSecret(),
   trustedOrigins,
   database: authDatabase,
-  disabledPaths: ["/token", ...unusedEmailOtpPaths],
+  // Parola yalnızca /api/security/change-password ile değişir; deneme sınırı ve eski parola kontrolü oradadır.
+  disabledPaths: ["/token", "/change-password", ...unusedEmailOtpPaths],
   user: {
     deleteUser: { enabled: true, beforeDelete: async (user) => assertOwnsNoSites(user.id) },
   },
@@ -120,6 +137,7 @@ export const auth = betterAuth({
     ...(github && { github }),
   },
   account: {
+    encryptOAuthTokens: true,
     accountLinking: {
       enabled: true,
       // GitHub burada yok: yalnızca GitHub'da doğrulanmış e-posta var olan hesaba bağlanır.
@@ -130,12 +148,13 @@ export const auth = betterAuth({
   session: {
     expiresIn: 60 * 60 * 24 * 30,
     updateAge: 60 * 60 * 24,
-    cookieCache: { enabled: true, maxAge: 60 * 5 },
+    // Çerez önbelleği bilerek yok: engellenen ya da yetkisi alınan kişi o anda durur.
   },
   rateLimit: {
     enabled: true,
     storage: "database",
-    window: 60,
+    // Eklenti, bu süreden eski bütün sayaçları siler; en uzun sınırdan (1 saat) kısa olamaz.
+    window: 60 * 60,
     max: 100,
     customRules: {
       "/sign-in/email": { window: 60, max: 5 },
@@ -145,11 +164,15 @@ export const auth = betterAuth({
       "/send-verification-email": { window: 3600, max: 3 },
       "/request-password-reset": { window: 300, max: 3 },
       "/reset-password": { window: 300, max: 5 },
+      // Kendi kuralı olmayan adresler: dakikada 100.
+      "/**": (_request, rule) => (rule.window === 60 * 60 ? { window: 60, max: 100 } : rule),
     },
   },
   advanced: {
     useSecureCookies: process.env.NODE_ENV === "production",
     cookiePrefix: "auth",
+    // E-posta arkada gönderilir; yanıt süresi adresin kayıtlı olup olmadığını belli etmez.
+    ...(process.env.VERCEL ? { backgroundTasks: { handler: waitUntil } } : {}),
     ...(trustedProxies.length > 0 ? { ipAddress: { trustedProxies } } : {}),
   },
   databaseHooks: {
@@ -182,14 +205,14 @@ export const auth = betterAuth({
         const token = (ctx.query as { token?: unknown } | undefined)?.token;
         const claims = typeof token === "string" ? await verifyJWT<{ email?: string }>(token, ctx.context.secret) : null;
         const signedUpHere = await ctx.getSignedCookie(SIGN_UP_COOKIE, ctx.context.secret);
-        if (claims?.email && signedUpHere !== claims.email.toLowerCase()) await dropUnprovenLogin(claims.email);
+        if (claims?.email) await dropUnprovenLogin(claims.email, signedUpHere || null);
       }
       if (ctx.path === "/email-otp/send-verification-otp") {
         const body = ctx.body as { email?: unknown; type?: unknown } | undefined;
         if (body?.type !== "sign-in") throw new APIError("BAD_REQUEST", { message: "Geçersiz kod türü." });
         if (typeof body.email === "string") await assertLoginCodeAllowed(body.email);
       }
-      if (["/sign-up/email", "/reset-password", "/change-password", "/set-password"].includes(ctx.path)) {
+      if (["/sign-up/email", "/reset-password", "/change-password"].includes(ctx.path)) {
         const body = ctx.body as Record<string, unknown> | undefined;
         const password = body?.password ?? body?.newPassword;
         assertStrongPassword(password);
@@ -217,8 +240,9 @@ export const auth = betterAuth({
         }
       }
       if (ctx.path === "/sign-up/email" && !(ctx.context.returned instanceof APIError)) {
-        const email = String((ctx.body as { email?: unknown }).email).toLowerCase();
-        await ctx.setSignedCookie(SIGN_UP_COOKIE, email, ctx.context.secret, { httpOnly: true, secure: process.env.NODE_ENV === "production", sameSite: "lax", path: "/", maxAge: 24 * 60 * 60 });
+        // Adres zaten kayıtlıysa yanıt aynı görünür ama kimlik uydurmadır; o hesap bu tarayıcıda açılmış sayılmaz.
+        const { user } = ctx.context.returned as { user: { id: string } };
+        await ctx.setSignedCookie(SIGN_UP_COOKIE, user.id, ctx.context.secret, { httpOnly: true, secure: process.env.NODE_ENV === "production", sameSite: "lax", path: "/", maxAge: 24 * 60 * 60 });
       }
       const actionByPath: Record<string, string> = {
         "/sign-in/email": "auth.login.email",

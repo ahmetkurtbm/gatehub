@@ -21,7 +21,9 @@ import { createHash, randomUUID } from "node:crypto";
 import type { NextRequest } from "next/server";
 import { DELETE as deleteClient } from "@/app/api/oauth-clients/[id]/route";
 import { DELETE as revokeConsent } from "@/app/api/permissions/[id]/route";
+import { POST as manage } from "@/app/api/admin/manage/route";
 import { POST as changePassword } from "@/app/api/security/change-password/route";
+import { POST as closeSessions } from "@/app/api/security/sessions/route";
 import { recordAudit } from "@/lib/audit";
 import { auth, isAdminUser } from "@/lib/auth";
 import { socialErrorMessage } from "@/lib/auth-errors";
@@ -119,8 +121,8 @@ describe("kayıt ve giriş", () => {
 
 describe("hesap: GitHub ile giriş", () => {
   /** GitHub'ın üç ucunu taklit eder ve giriş akışını baştan sona yürütür. */
-  async function githubSignIn(id: number, email: string, verified: boolean) {
-    const start = await post("/sign-in/social", { provider: "github", callbackURL: "/dashboard", errorCallbackURL: "/login" });
+  async function githubSignIn(id: number, email: string, verified: boolean, callbackURL = "/dashboard") {
+    const start = await post("/sign-in/social", { provider: "github", callbackURL, errorCallbackURL: "/login" });
     const { url } = (await start.json()) as { url: string };
     const cookie = start.headers.getSetCookie().map((value) => value.split(";")[0]).join("; ");
     const replies: Record<string, unknown> = {
@@ -136,7 +138,7 @@ describe("hesap: GitHub ile giriş", () => {
     try {
       const state = new URL(url).searchParams.get("state");
       const response = await auth.handler(new Request(`${BASE}/callback/github?code=test&state=${state}`, { headers: { cookie, "x-forwarded-for": uniqueIp() } }));
-      return { url, location: response.headers.get("location") };
+      return { url, location: response.headers.get("location"), cookies: response.headers.getSetCookie() };
     } finally {
       fetchMock.mockRestore();
     }
@@ -164,6 +166,17 @@ describe("hesap: GitHub ile giriş", () => {
     await query(`update "user" set "emailVerified" = true where "id" = $1`, [user.id]);
     expect((await githubSignIn(1003, user.email, false)).location).toContain("/login?error=account_not_linked");
     expect(await githubAccounts(user.email)).toEqual([]);
+  });
+
+  it("iki adımlı doğrulama açıksa GitHub ile girişte de sorar", async () => {
+    const user = await newUser();
+    await query(`update "user" set "emailVerified" = true, "twoFactorEnabled" = true where "id" = $1`, [user.id]);
+    await query(`delete from "session" where "userId" = $1`, [user.id]);
+    const { location, cookies } = await githubSignIn(1004, user.email, true, "http://localhost:3000/login?client_id=site&sig=x");
+    expect(location).toBe("/two-factor?client_id=site&sig=x");
+    expect(cookies.some((cookie) => cookie.startsWith("auth.two_factor="))).toBe(true);
+    expect(cookies.filter((cookie) => cookie.startsWith("auth.session_token=")).at(-1)).toContain("Max-Age=0");
+    expect(await query(`select 1 from "session" where "userId" = $1`, [user.id])).toHaveLength(0);
   });
 
   it("adresteki bilinmeyen hata kodunu ekrana yazmaz", () => {
@@ -262,7 +275,6 @@ describe("hesap: e-posta koduyla giriş", () => {
 
 describe("demo hesabı koruması", () => {
   const blocked: [string, Record<string, unknown>][] = [
-    ["/change-password", { currentPassword: DEMO_ACCOUNT.password, newPassword: "YeniGucluParola123" }],
     ["/delete-user", { password: DEMO_ACCOUNT.password }],
     ["/two-factor/enable", { password: DEMO_ACCOUNT.password }],
     ["/two-factor/disable", { password: DEMO_ACCOUNT.password }],
@@ -304,6 +316,18 @@ describe("hesap bazlı kilit", () => {
     expect((await post("/sign-in/email", { email: victim.email, password: PASSWORD })).status).toBe(429);
     expect((await wrong(victim.email)).status).toBe(429);
     expect((await post("/sign-in/email", { email: other.email, password: PASSWORD })).status).toBe(200);
+  });
+
+  it("başka sayaçların süresi dolunca kilit silinmez", async () => {
+    const { email } = await newUser();
+    for (let attempt = 0; attempt < 10; attempt++) await wrong(email);
+    await query(`update "rateLimit" set "lastRequest" = $1 where "key" = $2`, [Date.now() - 5 * 60 * 1000, `login-failures:${email}`]);
+    // Süresi dolmuş bir sayacı olan ziyaretçi yeniden gelince eklenti eski satırları temizler.
+    const visit = () => post("/sign-in/email", { email: "ziyaretci@test.dev", password: PASSWORD }, { "x-forwarded-for": "10.9.9.9" });
+    await visit();
+    await query(`update "rateLimit" set "lastRequest" = $1 where "key" like '10.9.9.9%'`, [Date.now() - 2 * 60 * 60 * 1000]);
+    await visit();
+    expect((await post("/sign-in/email", { email, password: PASSWORD })).status).toBe(429);
   });
 
   it("başarılı giriş sayacı sıfırlar", async () => {
@@ -373,6 +397,12 @@ describe("parola geçmişi", () => {
     const reused = await change("YeniGucluParola123", PASSWORD);
     expect(reused.status).toBe(400);
     expect(((await reused.json()) as { error: string }).error).toContain("Son 5 parolandan");
+  });
+
+  it("parola değiştirme sınırı kitaplığın kendi adresinden aşılamaz", async () => {
+    const { email } = await newUser();
+    const cookie = await sessionCookie(email);
+    expect((await post("/change-password", { currentPassword: PASSWORD, newPassword: "YeniGucluParola123" }, { cookie })).status).toBe(404);
   });
 
   it("mevcut parola yanlışsa geçmiş kontrolüne geçmeden genel hata döner", async () => {
@@ -510,6 +540,20 @@ describe("yetki sınırları", () => {
   it("oturum olmadan izin ve istemci silinemez", async () => {
     expect((await revokeConsent(new Request("http://x"), params("yok"))).status).toBe(401);
     expect((await deleteClient({} as NextRequest, params("yok"))).status).toBe(403);
+  });
+
+  it("yetkisi alınan yönetici o anda durur, başka siteden gelen istek kabul edilmez", async () => {
+    const [chief, target] = [await newUser(), await newUser()];
+    await query(`update "user" set "role" = 'admin' where "id" = $1`, [chief.id]);
+    await signIn(chief.email);
+    const block = () => manage(new Request("http://localhost:3000/x", { method: "POST", body: JSON.stringify({ kind: "user", id: target.id, disabled: true }) }));
+    requestHeaders.current.set("origin", "https://musteri.test");
+    expect((await block()).status).toBe(403);
+    expect((await closeSessions(new Request("http://localhost:3000/x", { method: "POST", body: JSON.stringify({ action: "all" }) }))).status).toBe(401);
+    requestHeaders.current.set("origin", "http://localhost:3000");
+    expect((await block()).status).toBe(200);
+    await query(`update "user" set "role" = 'user' where "id" = $1`, [chief.id]);
+    expect((await block()).status).toBe(403);
   });
 
   it("başkasının OAuth iznini iptal edemez", async () => {

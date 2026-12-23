@@ -199,7 +199,7 @@ describe("davetin korunması", () => {
     const user = await newUser();
     await query(`update "user" set "emailVerified" = false where "email" = $1`, [user.email]);
     await setMember(site, user.email, "admin");
-    const token = await signJWT({ email: user.email }, "test-only-secret-not-used-anywhere-else", 3600);
+    const token = await signJWT({ email: user.email }, "test-only-secret-not-used-anywhere-else-demo", 3600);
     const passwords = () => query(`select 1 from "account" a join "user" u on u."id" = a."userId" where u."email" = $1`, [user.email]);
     const verify = (cookie = "") => auth.handler(new Request(`${BASE}/verify-email?token=${token}`, { headers: { cookie, "x-forwarded-for": uniqueIp() } }));
     return { site, user, passwords, verify };
@@ -222,6 +222,19 @@ describe("davetin korunması", () => {
     await query(`update "user" set "emailVerified" = false where "email" = $1`, [user.email]);
     await verify(cookiesOf(own));
     expect(await passwords()).toHaveLength(1);
+  });
+
+  it("adres önceden başkasınca kaydedildiyse davetlinin kendi kayıt denemesi o parolayı korumaz", async () => {
+    const { user, passwords, verify } = await invited();
+    const signUp = async () => cookiesOf(await post("/sign-up/email", { ...user, name: "Üye" }));
+    await query(`delete from "user" where "email" = $1`, [user.email]);
+    const cookie = await signUp();
+    // Aynı adresin hesabını sonradan başkası açmış olsun: çerezdeki kimlik artık o hesabın değildir.
+    await query(`delete from "user" where "email" = $1`, [user.email]);
+    await signUp();
+    await query(`update "user" set "emailVerified" = false where "email" = $1`, [user.email]);
+    await verify(cookie);
+    expect(await passwords()).toHaveLength(0);
   });
 
   it("ekleme formu engeli kaldırmaz, rolü düşürmez", async () => {

@@ -25,6 +25,8 @@ import { Pool } from "pg";
 export const DEMO_ACCOUNT = { email: "demo@example.com", password: "DemoHesap2026", name: "Demo Yönetici" };
 
 export function isDemoMode() {
+  // Canlıda ayar silinirse herkese açık yönetici hesabıyla açılmaz, durur.
+  if (!process.env.DATABASE_URL && process.env.VERCEL_ENV === "production") throw new Error("DATABASE_URL canlıda zorunludur.");
   return !process.env.DATABASE_URL;
 }
 

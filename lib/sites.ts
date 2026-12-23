@@ -150,11 +150,11 @@ export async function ownsSites(userId: string) {
  * kaydın yapılmadığı bir tarayıcıda açarsa o hesaptaki parola ve oturumlar silinir; kişi e-posta
  * koduyla girer ya da "Parolamı unuttum" ile yenisini belirler. Daveti olmayan adreslere dokunmaz.
  */
-export async function dropUnprovenLogin(email: string) {
+export async function dropUnprovenLogin(email: string, signedUpHere: string | null) {
   const [user] = await query<{ id: string }>(
     `select u."id" from "user" u where u."email" = $1 and not u."emailVerified"
      and exists (select 1 from "siteMember" m where m."email" = u."email" and m."joinedAt" is null and not m."blocked")`, [email.toLowerCase()]);
-  if (!user) return;
+  if (!user || user.id === signedUpHere) return;
   await query(`delete from "account" where "userId" = $1`, [user.id]);
   await query(`delete from "session" where "userId" = $1`, [user.id]);
 }
