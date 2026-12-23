@@ -89,4 +89,4 @@ canlı veriye dokunmaz. Fonksiyonlar da veritabanıyla aynı bölgededir (`verce
 
 ## Canlı Demo
 
-[gatehub-ahmetkurt.vercel.app](https://gatehub-ahmetkurt.vercel.app/)
+[auth-ahmetkurt.vercel.app](https://auth-ahmetkurt.vercel.app/)
