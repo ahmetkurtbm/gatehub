@@ -1,4 +1,4 @@
-import { findSite, logoUrl } from "@/lib/sites";
+import { backgroundUrl, findSite, logoUrl } from "@/lib/sites";
 
 /**
  * gate'in sorduğu bilgiler: site açık mı, hangi sayfalar girişsiz açılır, adı ve görünümü ne?
@@ -10,5 +10,5 @@ export async function GET(request: Request) {
   const headers = { "cache-control": "public, max-age=0, s-maxage=30" };
   if (!site) return Response.json({ error: "Site yok." }, { status: 404, headers });
   const { name, color, open, publicPaths } = site;
-  return Response.json({ name, color, open, publicPaths, logo: logoUrl(site) }, { headers });
+  return Response.json({ name, color, open, publicPaths, logo: logoUrl(site), background: backgroundUrl(site) }, { headers });
 }

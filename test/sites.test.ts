@@ -345,7 +345,7 @@ describe("site yönetimi", () => {
   it("gate'e yalnızca görünen bilgileri verir", async () => {
     const site = await newSite();
     const info = async (clientId: string) => siteInfo(new Request(`http://x/api/site-info?client_id=${clientId}`));
-    expect(await (await info(site.clientId)).json()).toEqual({ name: "Ayşe Diyet", color: "#7a1f5c", open: true, publicPaths: ["/", "/hakkimda"], logo: null });
+    expect(await (await info(site.clientId)).json()).toEqual({ name: "Ayşe Diyet", color: "#7a1f5c", open: true, publicPaths: ["/", "/hakkimda"], logo: null, background: null });
     expect((await info("yok")).status).toBe(404);
   });
 });
