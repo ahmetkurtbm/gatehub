@@ -4,6 +4,7 @@ import { Check } from "lucide-react";
 import { AuthCard } from "@/components/auth-card";
 import { ConsentActions } from "@/components/consent-actions";
 import { auth } from "@/lib/auth";
+import { query } from "@/lib/db";
 
 const scopeLabels: Record<string, string> = {
   openid: "Kimlik numaranı doğrulama",
@@ -30,29 +31,10 @@ export default async function ConsentPage({
     redirect(`/login?${query.toString()}`);
   }
 
-  const clientId = typeof params.client_id === "string" ? params.client_id : "Bilinmeyen uygulama";
+  const clientId = typeof params.client_id === "string" ? params.client_id : "";
 
-  let clientName = clientId;
-  try {
-    const requestHeaders = await headers();
-    const clients = await auth.api.getOAuthClients({ headers: requestHeaders });
-    const client = clients?.find((c) => c.client_id === clientId);
-    const displayName =
-      client?.client_name ??
-      (client as { clientName?: string } | undefined)?.clientName ??
-      client?.client_uri ??
-      (client as { clientUri?: string } | undefined)?.clientUri;
-
-    if (displayName) {
-      try {
-        clientName = new URL(displayName).hostname;
-      } catch {
-        clientName = displayName;
-      }
-    }
-  } catch {
-    // Fallback to client_id if we can't get client details
-  }
+  const [client] = await query<{ name: string | null }>(`select "name" from "oauthClient" where "clientId" = $1`, [clientId]);
+  const clientName = client?.name ?? "Bilinmeyen uygulama";
 
   const scope = typeof params.scope === "string" ? params.scope : "openid profile email";
   const scopes = scope.split(" ").filter(Boolean);

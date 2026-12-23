@@ -23,7 +23,11 @@ export function TwoFactorChallenge() {
     if (result.error) {
       setError(authErrorMessage(result.error, "Kod doğrulanamadı."));
       setBusy(false);
-    } else window.location.href = "/dashboard";
+      return;
+    }
+    // Bir siteye girerken yanıt o siteye dönüş adresini taşır.
+    const next = result.data && "url" in result.data && typeof result.data.url === "string" ? result.data.url : "/dashboard";
+    window.location.assign(next);
   }
 
   return (

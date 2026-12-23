@@ -7,11 +7,25 @@ auth (eski adıyla GateHub), birden fazla uygulama için merkezi kimlik doğrula
 ## Özellikler
 
 - **Merkezi oturum açma** — tek kullanıcı hesabı, birden fazla uygulamada tek giriş
+- **Siteler** — her müşteri sitesinin adı, logosu, rengi, üyeleri ve yöneticisi tek sayfadan yönetilir
 - **OAuth istemci yönetimi** — her uygulama için kayıtlı client_id / client_secret (secret veritabanında hash'lenmiş şekilde saklanır)
 - **Consent ekranı** — kullanıcıya hangi uygulamanın hangi bilgilere erişeceğini gösteren onay adımı
 - **OIDC uyumlu callback akışı** — bağlı uygulamalar standart `/api/auth/callback/<sağlayıcı>` yoluyla oturum bilgisini alır
 - **Hesap güvenliği** — iki adımlı doğrulama, son 5 parolanın tekrar kullanılamaması, yeni cihaz uyarısı, oturum yönetimi, hız sınırı
 - **Yönetim** — kullanıcı ve uygulama engelleme, aranabilir güvenlik kayıtları (audit log)
+
+## Siteler
+
+Her müşteri sitesi kendi gate'iyle çalışır, hepsi buradaki **Siteler** sayfasından yönetilir (yalnızca auth yöneticisi görür).
+
+- **Yeni site:** Siteler → Yeni site. Çıkan Client ID ve secret o sitenin gate projesine yazılır. Var olan bir uygulama da siteye bağlanabilir.
+- **Görünüm:** Giriş sayfası ve e-postalar sitenin adını, logosunu ve rengini kullanır.
+- **Üyelik:** "Herkes üye olabilir" ya da "Yalnızca davet ettiklerim". Yetki siteye özeldir: bir sitenin yöneticisi başka sitede sıradan üyedir. auth yöneticisi her sitede yöneticidir.
+- **Girişsiz sayfalar:** `/` yalnızca ana sayfa, `/*` bütün site, `/blog` o adres ve altı. Bu sayfalar yalnızca okunur; form göndermek giriş ister.
+- **Kapatma:** Site kapatılınca ziyaretçi "Site şu an kapalı" yazısını görür, veriler silinmez.
+
+Değişiklikler sitede en geç 3 dakikada işler. Aynı e-posta iki sitede de kullanılırsa tek hesaptır.
+Sitesi olan yönetici hesabını silemez, önce sitelerini silmesi gerekir.
 
 ## Çalışma modları
 

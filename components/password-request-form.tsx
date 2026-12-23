@@ -5,7 +5,7 @@ import { Button, Field, Notice } from "@/components/ui";
 import { authClient } from "@/lib/auth-client";
 import { authErrorMessage } from "@/lib/auth-errors";
 
-export function PasswordRequestForm() {
+export function PasswordRequestForm({ clientId }: { clientId?: string }) {
   const [status, setStatus] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
@@ -14,7 +14,7 @@ export function PasswordRequestForm() {
     event.preventDefault();
     setLoading(true); setError(null); setStatus(null);
     const email = String(new FormData(event.currentTarget).get("email") ?? "");
-    const result = await authClient.requestPasswordReset({ email, redirectTo: "/reset-password" });
+    const result = await authClient.requestPasswordReset({ email, redirectTo: clientId ? `/reset-password?client_id=${encodeURIComponent(clientId)}` : "/reset-password" });
     // Adresin kayıtlı olup olmadığı bilerek söylenmez; hata yalnızca sınır ve bot kontrolünden gelir.
     if (result.error) setError(authErrorMessage(result.error, "Bağlantı gönderilemedi. Tekrar dene."));
     else setStatus("Bu adres kayıtlıysa sıfırlama bağlantısını gönderdik.");

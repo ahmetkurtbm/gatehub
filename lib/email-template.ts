@@ -7,7 +7,8 @@ import { APP_NAME } from "@/lib/app-name";
 
 export type EmailContent = {
   title: string;
-  name: string;
+  /** Hesabı olmayan kişiye yazılırken boş kalır. */
+  name?: string;
   text: string;
   /** Düğmenin altındaki küçük açıklama. */
   note: string;
@@ -17,15 +18,21 @@ export type EmailContent = {
   warning?: boolean;
 } & ({ button: string; url: string } | { code: string });
 
+/** E-posta bir müşteri sitesi adına gidiyorsa o sitenin görünümü. */
+export type EmailBrand = { name: string; color: string | null; logo: string | null };
+
 const FONT = "font-family:-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif";
 
 export function escapeHtml(value: string) {
   return value.replace(/[&<>'"]/g, (character) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "'": "&#39;", '"': "&quot;" })[character] ?? character);
 }
 
-export function emailHtml(content: EmailContent, siteUrl: string) {
+export function emailHtml(content: EmailContent, siteUrl: string, brand?: EmailBrand) {
   const { title, name, text, note, details = [], warning = false } = content;
   const site = escapeHtml(siteUrl);
+  const green = brand?.color ?? "#17713f";
+  const headerColor = brand?.color ?? "#0f3d26";
+  const logo = brand ? brand.logo && escapeHtml(brand.logo) : `${site}/apple-icon.png`;
 
   const detailRows = details.map(([label, value]) => `
               <tr>
@@ -40,13 +47,13 @@ export function emailHtml(content: EmailContent, siteUrl: string) {
   } else {
     const url = escapeHtml(content.url);
     main = `          <table role="presentation" cellpadding="0" cellspacing="0"><tr>
-            <td style="background:#17713f;border-radius:8px">
+            <td style="background:${green};border-radius:8px">
               <a href="${url}" style="${FONT};display:inline-block;padding:14px 28px;font-size:16px;font-weight:700;color:#ffffff;text-decoration:none">${escapeHtml(content.button)}</a>
             </td>
           </tr></table>`;
     footer = `        <tr><td style="padding:20px 32px;border-top:1px solid #dfe7e2">
           <p style="${FONT};margin:0;font-size:12px;line-height:1.6;color:#55635b">Düğme çalışmazsa bu adresi tarayıcına yapıştır:<br>
-            <a href="${url}" style="color:#17713f;word-break:break-all">${url}</a></p>
+            <a href="${url}" style="color:${green};word-break:break-all">${url}</a></p>
         </td></tr>
 `;
   }
@@ -64,18 +71,18 @@ export function emailHtml(content: EmailContent, siteUrl: string) {
   <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#eef4f0">
     <tr><td align="center" style="padding:32px 12px">
       <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:560px;background:#ffffff;border-radius:12px;overflow:hidden">
-        <tr><td style="background:#0f3d26;font-size:0;line-height:0">
+${brand ? "" : `        <tr><td style="background:#0f3d26;font-size:0;line-height:0">
           <img src="${site}/email-header.jpg" width="560" alt="" style="display:block;width:100%;height:auto;border:0">
         </td></tr>
-        <tr><td style="background:#0f3d26;padding:16px 32px;border-bottom:4px solid ${warning ? "#c3272b" : "#17713f"}">
+`}        <tr><td style="background:${headerColor};padding:16px 32px;border-bottom:4px solid ${warning ? "#c3272b" : green}">
           <table role="presentation" cellpadding="0" cellspacing="0"><tr>
-            <td style="padding-right:10px"><img src="${site}/apple-icon.png" width="28" height="28" alt="" style="display:block;border:0;border-radius:7px"></td>
-            <td style="${FONT};font-size:18px;font-weight:700;color:#ffffff">${APP_NAME}</td>
+${logo ? `            <td style="padding-right:10px"><img src="${logo}" height="28" alt="" style="display:block;border:0;border-radius:7px"></td>
+` : ""}            <td style="${FONT};font-size:18px;font-weight:700;color:#ffffff">${escapeHtml(brand?.name ?? APP_NAME)}</td>
           </tr></table>
         </td></tr>
         <tr><td style="padding:32px">
           <h1 style="${FONT};margin:0 0 16px;font-size:24px;line-height:1.25;color:${warning ? "#c3272b" : "#16211b"}">${escapeHtml(title)}</h1>
-          <p style="${FONT};margin:0 0 8px;font-size:16px;line-height:1.6;color:#16211b">Merhaba ${escapeHtml(name)},</p>
+          <p style="${FONT};margin:0 0 8px;font-size:16px;line-height:1.6;color:#16211b">Merhaba${name ? ` ${escapeHtml(name)}` : ""},</p>
           <p style="${FONT};margin:0 0 24px;font-size:16px;line-height:1.6;color:#16211b">${escapeHtml(text)}</p>${details.length > 0 ? `
           <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:0 0 24px;background:#eef4f0;border-radius:8px">${detailRows}
           </table>` : ""}
@@ -93,7 +100,7 @@ ${footer}      </table>
 export function emailText(content: EmailContent) {
   const { title, name, text, note, details = [] } = content;
   const main = "code" in content ? content.code : `${content.button}: ${content.url}`;
-  return [title, `Merhaba ${name},`, text, details.map(([label, value]) => `${label}: ${value}`).join("\n"), main, note]
+  return [title, name ? `Merhaba ${name},` : "Merhaba,", text, details.map(([label, value]) => `${label}: ${value}`).join("\n"), main, note]
     .filter(Boolean)
     .join("\n\n");
 }

@@ -1,8 +1,9 @@
 import "server-only";
 
-import { oauthProvider } from "@better-auth/oauth-provider";
+import { getOAuthProviderState, oauthProvider } from "@better-auth/oauth-provider";
 import { APIError, createAuthMiddleware, getSessionFromCtx } from "better-auth/api";
 import { betterAuth } from "better-auth";
+import { verifyJWT } from "better-auth/crypto";
 import { nextCookies } from "better-auth/next-js";
 import { admin, emailOTP, jwt, twoFactor } from "better-auth/plugins";
 import { DEMO_BLOCKED_MESSAGE, DEMO_BLOCKED_PATHS, assertLoginCodeAllowed, assertLoginNotLocked, isDemoAccount, recordLoginFailure, resetLoginFailures } from "@/lib/account-guard";
@@ -14,6 +15,7 @@ import { registerLoginDevice } from "@/lib/device-security";
 import { sendLoginCode, sendPasswordResetEmail, sendVerificationEmail } from "@/lib/email";
 import { archivePassword, assertPasswordNotReused } from "@/lib/password-history";
 import { authDatabase, isDemoMode, query } from "@/lib/db";
+import { dropUnprovenLogin, findSite, forgetMemberships, ownsSites, recordJoin, siteAccess } from "@/lib/sites";
 import { SOCIAL_PROVIDERS } from "@/lib/social";
 
 function socialCredentials(clientId?: string, clientSecret?: string) {
@@ -75,6 +77,14 @@ const unusedEmailOtpPaths = [
   "/email-otp/change-email",
 ];
 
+/** Doğrulama bağlantısı, kaydın yapıldığı tarayıcıda mı açıldı? */
+const SIGN_UP_COOKIE = "auth.signed_up";
+
+/** Sitelerin giriş bağlantısı onu ekleyen yöneticinin hesabına bağlıdır; hesap yarım silinmesin diye en başta durdurulur. */
+async function assertOwnsNoSites(userId: string) {
+  if (await ownsSites(userId)) throw new APIError("BAD_REQUEST", { message: "Bu hesabın eklediği siteler var. Önce onları kapatıp sil." });
+}
+
 export const auth = betterAuth({
   appName: APP_NAME,
   baseURL: process.env.BETTER_AUTH_URL ?? "http://localhost:3000",
@@ -83,7 +93,7 @@ export const auth = betterAuth({
   database: authDatabase,
   disabledPaths: ["/token", ...unusedEmailOtpPaths],
   user: {
-    deleteUser: { enabled: true },
+    deleteUser: { enabled: true, beforeDelete: async (user) => assertOwnsNoSites(user.id) },
   },
   emailAndPassword: {
     enabled: true,
@@ -143,6 +153,8 @@ export const auth = betterAuth({
     ...(trustedProxies.length > 0 ? { ipAddress: { trustedProxies } } : {}),
   },
   databaseHooks: {
+    // Doğrulanmamış adresle açılan hesap, o adresin gerçek sahibinin davetlerini silemez.
+    user: { delete: { after: async (user) => { if (user.emailVerified || isDemoMode()) await forgetMemberships(user.email); } } },
     session: {
       create: {
         after: async (session) => {
@@ -161,6 +173,16 @@ export const auth = betterAuth({
       if (ctx.path === "/sign-in/email") {
         const email = (ctx.body as { email?: unknown } | undefined)?.email;
         if (typeof email === "string") await assertLoginNotLocked(email);
+      }
+      if (ctx.path === "/admin/remove-user") {
+        const userId = (ctx.body as { userId?: unknown } | undefined)?.userId;
+        if (typeof userId === "string") await assertOwnsNoSites(userId);
+      }
+      if (ctx.path === "/verify-email") {
+        const token = (ctx.query as { token?: unknown } | undefined)?.token;
+        const claims = typeof token === "string" ? await verifyJWT<{ email?: string }>(token, ctx.context.secret) : null;
+        const signedUpHere = await ctx.getSignedCookie(SIGN_UP_COOKIE, ctx.context.secret);
+        if (claims?.email && signedUpHere !== claims.email.toLowerCase()) await dropUnprovenLogin(claims.email);
       }
       if (ctx.path === "/email-otp/send-verification-otp") {
         const body = ctx.body as { email?: unknown; type?: unknown } | undefined;
@@ -193,6 +215,10 @@ export const auth = betterAuth({
           if (failure instanceof APIError) { if (failure.statusCode === 401) await recordLoginFailure(email); }
           else await resetLoginFailures(email);
         }
+      }
+      if (ctx.path === "/sign-up/email" && !(ctx.context.returned instanceof APIError)) {
+        const email = String((ctx.body as { email?: unknown }).email).toLowerCase();
+        await ctx.setSignedCookie(SIGN_UP_COOKIE, email, ctx.context.secret, { httpOnly: true, secure: process.env.NODE_ENV === "production", sameSite: "lax", path: "/", maxAge: 24 * 60 * 60 });
       }
       const actionByPath: Record<string, string> = {
         "/sign-in/email": "auth.login.email",
@@ -235,16 +261,43 @@ export const auth = betterAuth({
         page: "/login",
         shouldRedirect: () => true,
       },
+      // Siteye giremeyecek kişi izin almadan önce nedenini anlatan sayfaya gider.
+      postLogin: {
+        page: "/access",
+        shouldRedirect: async ({ user }) => {
+          const clientId = new URLSearchParams((await getOAuthProviderState())?.query).get("client_id");
+          const site = clientId ? await findSite("clientId", clientId) : null;
+          return site !== null && (await siteAccess(site, user, isOwner(user))).refusal !== undefined;
+        },
+        consentReferenceId: () => undefined,
+      },
+      // Giriş bilgisi yalnızca yöneticinin eklediği projelere verilir.
+      clientPrivileges: ({ user }) => Boolean(user && isOwner(user)),
       scopes: ["openid", "profile", "email", "offline_access"],
       // Bağlı projelerin oturumu kadar (8 saat): bu anahtarla yalnızca aşağıdaki kontrol yapılabilir.
       accessTokenExpiresIn: 8 * 60 * 60,
       // Bağlı projenin bütün kullanıcıları tek sunucu adresinden sorulur; varsayılan sınır (60) az gelir.
       rateLimit: { token: { window: 60, max: 100 }, userinfo: { window: 60, max: 1000 } },
-      customIdTokenClaims: ({ user }) => ({ role: roleOf(user) }),
+      customIdTokenClaims: async ({ user, metadata }) => {
+        const siteId = metadata?.siteId;
+        if (typeof siteId !== "string") return { role: isOwner(user) ? "admin" : "user" };
+        const site = await findSite("id", siteId);
+        const access = site && await siteAccess(site, user, isOwner(user));
+        if (!access?.role) throw new APIError("FORBIDDEN", { error: "access_denied", error_description: "no access to this site" });
+        if (!access.isMember && !(await recordJoin(site!, user.email))) throw new APIError("FORBIDDEN", { error: "access_denied", error_description: "no access to this site" });
+        return { role: access.role };
+      },
       // gate birkaç dakikada bir sorar; oturumu kapanan ya da engellenen kişi burada reddedilir.
-      customUserInfoClaims: ({ user, jwt }) => {
-        if (!jwt.sid || user.banned) throw new APIError("UNAUTHORIZED", { error: "invalid_token", error_description: "session ended" });
-        return { role: roleOf(user) };
+      customUserInfoClaims: async ({ user, jwt }) => {
+        const ended = () => new APIError("UNAUTHORIZED", { error: "invalid_token", error_description: "session ended" });
+        const clientId = jwt.client_id ?? jwt.azp;
+        if (!jwt.sid || user.banned || typeof clientId !== "string") throw ended();
+        const site = await findSite("clientId", clientId);
+        if (!site) return { role: isOwner(user) ? "admin" : "user" };
+        const access = await siteAccess(site, user, isOwner(user));
+        // Üyelikten çıkarılan kişinin açık oturumu da biter.
+        if (!access.role || !access.isMember) throw ended();
+        return { role: access.role };
       },
       pairwiseSecret: authSecret(),
       silenceWarnings: { oauthAuthServerConfig: true },
@@ -255,9 +308,8 @@ export const auth = betterAuth({
 
 export type Session = typeof auth.$Infer.Session;
 
-/** Bağlı projelere giden rol. */
-function roleOf(user: { id: string; role?: unknown }) {
-  return isAdminUser({ id: user.id, role: typeof user.role === "string" ? user.role : null }) ? "admin" : "user";
+function isOwner(user: { id: string; role?: unknown }) {
+  return isAdminUser({ id: user.id, role: typeof user.role === "string" ? user.role : null });
 }
 
 export function isAdminUser(user: { id: string; role?: string | null }) {

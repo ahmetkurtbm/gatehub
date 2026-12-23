@@ -1,7 +1,19 @@
 import { APP_NAME } from "@/lib/app-name";
 
-/** Yeşil anahtar deliği ve kırmızı nokta; sekme ikonu (app/icon.svg) ile aynı çizim. */
-export function Brand() {
+export type SiteBrand = { name: string; logo: string | null };
+
+/** Site verilmezse yeşil anahtar deliği ve kırmızı nokta; sekme ikonu (app/icon.svg) ile aynı çizim. */
+export function Brand({ site }: { site?: SiteBrand }) {
+  if (site) {
+    return (
+      <span className="brand">
+        {/* Logo veritabanından gelir ve küçüktür; next/image gerekmez. */}
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        {site.logo && <img className="brand-logo" src={site.logo} alt="" />}
+        {site.name}
+      </span>
+    );
+  }
   return (
     <span className="brand">
       <svg aria-hidden="true" viewBox="0 0 32 32" width="28" height="28">

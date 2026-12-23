@@ -89,6 +89,8 @@
   font-size: 15px;
   font-weight: 400;
 }
+textarea.input { min-height: 104px; padding: 10px 12px; line-height: 1.5; resize: vertical; }
+input[type="color"].input { padding: 4px; cursor: pointer; }
 .input::placeholder { color: var(--text-muted); }
 .input:disabled { border-color: var(--line); background: var(--fill); color: var(--text-muted); }
 .form { display: grid; gap: 16px; }
@@ -139,7 +141,7 @@
 .page-head h1 { font-size: 26px; }
 .page-head p { max-width: 65ch; margin-top: 6px; color: var(--text-muted); font-size: 15px; }
 .stack { display: grid; gap: 20px; }
-.actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 
 /* Marka */
 .brand { display: inline-flex; align-items: center; gap: 10px; font-size: 19px; font-weight: 700; letter-spacing: -0.02em; }

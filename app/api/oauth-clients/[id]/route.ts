@@ -1,8 +1,9 @@
 import { headers } from "next/headers";
 import type { NextRequest } from "next/server";
-import { auth } from "@/lib/auth";
+import { auth, isAdminUser } from "@/lib/auth";
 import { log } from "@/lib/otel-logs";
 import { query } from "@/lib/db";
+import { findSite } from "@/lib/sites";
 
 async function findClient(clientId: string) {
   const [client] = await query<{ userId: string | null }>(`select "userId" from "oauthClient" where "clientId" = $1`, [clientId]);
@@ -18,8 +19,8 @@ export async function DELETE(
   const requestHeaders = await headers();
   const session = await auth.api.getSession({ headers: requestHeaders });
 
-  if (!session) {
-    return new Response("Unauthorized", { status: 401 });
+  if (!session || !isAdminUser(session.user)) {
+    return new Response("Forbidden", { status: 403 });
   }
 
   try {
@@ -28,6 +29,8 @@ export async function DELETE(
     if (!client || client.userId !== session.user.id) {
       return new Response("Not found", { status: 404 });
     }
+
+    if (await findSite("clientId", clientId)) return new Response("Site bağlı", { status: 409 });
 
     await query(`delete from "oauthClient" where "clientId" = $1`, [clientId]);
 
@@ -45,9 +48,10 @@ export async function DELETE(
 export async function PATCH(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const { id: clientId } = await params;
   const session = await auth.api.getSession({ headers: await headers() });
-  if (!session) return Response.json({ error: "Yetkisiz." }, { status: 401 });
+  if (!session || !isAdminUser(session.user)) return Response.json({ error: "Yetkisiz." }, { status: 403 });
   const client = await findClient(clientId);
   if (!client || client.userId !== session.user.id) return Response.json({ error: "Bulunamadı." }, { status: 404 });
+  if (await findSite("clientId", clientId)) return Response.json({ error: "Bu bağlantı Siteler sayfasından düzenlenir." }, { status: 409 });
   const { name, redirectUri } = await request.json() as { name?: string; redirectUri?: string };
   if (!name?.trim() || !redirectUri?.trim()) return Response.json({ error: "Ad ve callback URL gerekli." }, { status: 400 });
   try { new URL(redirectUri); } catch { return Response.json({ error: "Callback URL geçersiz." }, { status: 400 }); }
@@ -59,7 +63,7 @@ export async function POST(_request: NextRequest, { params }: { params: Promise<
   const { id: clientId } = await params;
   const requestHeaders = await headers();
   const session = await auth.api.getSession({ headers: requestHeaders });
-  if (!session) return Response.json({ error: "Yetkisiz." }, { status: 401 });
+  if (!session || !isAdminUser(session.user)) return Response.json({ error: "Yetkisiz." }, { status: 403 });
   const client = await findClient(clientId);
   if (!client || client.userId !== session.user.id) return Response.json({ error: "Bulunamadı." }, { status: 404 });
   try {

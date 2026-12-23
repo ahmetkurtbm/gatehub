@@ -5,5 +5,8 @@ import { createAuthClient } from "better-auth/react";
 import { adminClient, emailOTPClient, twoFactorClient } from "better-auth/client/plugins";
 
 export const authClient = createAuthClient({
-  plugins: [adminClient(), twoFactorClient({ twoFactorPage: "/two-factor" }), emailOTPClient(), oauthProviderClient()],
+  plugins: [adminClient(), twoFactorClient({
+    // Bir siteye girerken adresteki bilgiler ikinci adımda da gerekir; yoksa kişi siteye dönemez.
+    onTwoFactorRedirect: () => { window.location.href = `/two-factor${window.location.search}`; },
+  }), emailOTPClient(), oauthProviderClient()],
 });

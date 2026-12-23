@@ -4,11 +4,21 @@ import nodemailer from "nodemailer";
 import { APP_NAME } from "@/lib/app-name";
 import { isDemoMode } from "@/lib/db";
 import { deviceName } from "@/lib/device-name";
-import { emailHtml, emailText, type EmailContent } from "@/lib/email-template";
+import { emailHtml, emailText, type EmailBrand, type EmailContent } from "@/lib/email-template";
+import { logoUrl, requestSite, type Site } from "@/lib/sites";
 
 const siteUrl = process.env.BETTER_AUTH_URL ?? "http://localhost:3000";
 
-async function sendEmail(to: string, content: EmailContent) {
+function brandOf(site: Site): EmailBrand {
+  const logo = logoUrl(site);
+  return { name: site.name, color: site.color, logo: logo && siteUrl + logo };
+}
+
+/** Yalnızca adres kısmı: "auth <a@b.c>" → "a@b.c". */
+const addressOf = (from: string) => from.match(/<([^<>]+)>\s*$/)?.[1] ?? from;
+
+/** Bir sitenin giriş sayfasından istenen e-posta o sitenin adıyla ve renkleriyle gider. */
+async function sendEmail(to: string, content: EmailContent, knownSite?: Site) {
   // The demo has no mail service; verification is switched off there instead.
   if (isDemoMode()) return;
   const gmailUser = process.env.GMAIL_USER;
@@ -17,7 +27,8 @@ async function sendEmail(to: string, content: EmailContent) {
   const from = process.env.EMAIL_FROM;
 
   const subject = content.title;
-  const html = emailHtml(content, siteUrl);
+  const site = knownSite ?? await requestSite();
+  const html = emailHtml(content, siteUrl, site ? brandOf(site) : undefined);
   const text = emailText(content);
 
   if (gmailUser && gmailAppPassword) {
@@ -27,7 +38,9 @@ async function sendEmail(to: string, content: EmailContent) {
     });
 
     await transporter.sendMail({
-      from: process.env.GMAIL_FROM ?? `${APP_NAME} <${gmailUser}>`,
+      from: site
+        ? { name: site.name, address: addressOf(process.env.GMAIL_FROM ?? gmailUser) }
+        : process.env.GMAIL_FROM ?? `${APP_NAME} <${gmailUser}>`,
       to,
       subject,
       html,
@@ -48,7 +61,7 @@ async function sendEmail(to: string, content: EmailContent) {
     method: "POST",
     headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
     body: JSON.stringify({
-      from,
+      from: site ? `"${site.name}" <${addressOf(from)}>` : from,
       to: [to],
       subject,
       html,
@@ -107,4 +120,14 @@ export function sendNewDeviceAlert(email: string, name: string, userAgent?: stri
     note: "Bu sensen bir şey yapmana gerek yok. Sen değilsen o oturumu hemen kapat ve parolanı değiştir.",
     warning: true,
   });
+}
+
+export function sendSiteInvite(email: string, site: Site) {
+  return sendEmail(email, {
+    title: `${site.name} sitesine davet edildin`,
+    text: "Bu e-posta adresiyle siteye girebilirsin. Hesabın yoksa giriş sayfasından aynı adresle kayıt ol ve doğrulama bağlantısını kayıt olduğun tarayıcıda aç.",
+    button: "Siteyi aç",
+    url: site.url,
+    note: "Bu daveti beklemiyorsan bir şey yapmana gerek yok.",
+  }, site);
 }

@@ -6,6 +6,7 @@ import { ManageClient } from "@/components/manage-client";
 import { OAuthClientForm } from "@/components/oauth-client-form";
 import { Badge, Card, Empty, PageHead } from "@/components/ui";
 import { auth, isAdminUser } from "@/lib/auth";
+import { listSites } from "@/lib/sites";
 
 export const metadata = { title: "Uygulamalar" };
 
@@ -13,12 +14,16 @@ export default async function DashboardPage() {
   const requestHeaders = await headers();
   const session = await auth.api.getSession({ headers: requestHeaders });
   if (!session) redirect("/login");
-  const clients = (await auth.api.getOAuthClients({ headers: requestHeaders })) ?? [];
+  if (!isAdminUser(session.user)) redirect("/account");
+  const [allClients, sites] = await Promise.all([auth.api.getOAuthClients({ headers: requestHeaders }), listSites()]);
+  // Sitelerin bağlantısı Siteler sayfasından yönetilir.
+  const siteClients = new Set(sites.map((site) => site.clientId));
+  const clients = (allClients ?? []).filter((client) => !siteClients.has(client.client_id));
   const activeCount = clients.filter((client) => !client.disabled).length;
 
   return (
-    <AppShell current="apps" name={session.user.name} email={session.user.email} isAdmin={isAdminUser(session.user)}>
-      <PageHead title="Uygulamalar">Bu hesapla giriş yapılan projelerin bağlantı bilgilerini yönet.</PageHead>
+    <AppShell current="apps" name={session.user.name} email={session.user.email} isAdmin>
+      <PageHead title="Uygulamalar">Site olmayan projelerin (monitor gibi) giriş bağlantıları.</PageHead>
       <div className="apps-layout">
         <Card title="Bağlı uygulamalar" description={`${clients.length} uygulama, ${activeCount} aktif`}>
           {clients.length === 0 && <Empty title="Henüz uygulama yok">“Yeni uygulama” formundan ilkini ekleyebilirsin.</Empty>}

@@ -9,6 +9,7 @@ vi.mock("next/headers", () => ({
 vi.mock("@/lib/email", () => ({
   sendLoginCode: vi.fn(async () => {}),
   sendNewDeviceAlert: vi.fn(async () => {}),
+  sendSiteInvite: vi.fn(async () => {}),
   sendPasswordResetEmail: vi.fn(async () => {}),
   sendVerificationEmail: vi.fn(async () => {}),
 }));
@@ -508,7 +509,7 @@ describe("bilinen cihazlar", () => {
 describe("yetki sınırları", () => {
   it("oturum olmadan izin ve istemci silinemez", async () => {
     expect((await revokeConsent(new Request("http://x"), params("yok"))).status).toBe(401);
-    expect((await deleteClient({} as NextRequest, params("yok"))).status).toBe(401);
+    expect((await deleteClient({} as NextRequest, params("yok"))).status).toBe(403);
   });
 
   it("başkasının OAuth iznini iptal edemez", async () => {
@@ -529,6 +530,8 @@ describe("yetki sınırları", () => {
   it("başkasının OAuth istemcisini silemez", async () => {
     const [owner, attacker] = [await newUser(), await newUser()];
     const clientId = await newClient(owner.id);
+    // İkisi de yönetici: rol tek başına yetmez, uygulama kendisinin olmalı.
+    await query(`update "user" set "role" = 'admin' where "id" = any($1)`, [[owner.id, attacker.id]]);
 
     await signIn(attacker.email);
     expect((await deleteClient({} as NextRequest, params(clientId))).status).toBe(404);
@@ -585,7 +588,7 @@ describe("bağlı projeye giriş", () => {
 
   /** Bir projenin yaptığı gibi baştan sona giriş yapar: izin adresi → giriş → onay → kod → jetonlar. */
   async function signInToApp(user: { id: string; email: string }) {
-    await signIn(user.email);
+    await signIn(DEMO_ACCOUNT.email, DEMO_ACCOUNT.password);
     const client = await auth.api.createOAuthClient({
       headers: requestHeaders.current,
       body: { client_name: "gate", redirect_uris: [CALLBACK], token_endpoint_auth_method: "client_secret_basic", scope: "openid profile email" },
@@ -616,6 +619,13 @@ describe("bağlı projeye giriş", () => {
     expect(response.status).toBe(200);
     return (await response.json()) as { access_token: string; id_token: string; expires_in: number };
   }
+
+  it("yönetici olmayan kişi uygulama ekleyemez", async () => {
+    const { email } = await newUser();
+    const cookie = await sessionCookie(email);
+    const response = await post("/oauth2/create-client", { client_name: "sahte", redirect_uris: ["https://kotu.test/x"] }, { cookie });
+    expect(response.status).toBe(401);
+  });
 
   const userInfo = (token: string) =>
     auth.handler(new Request(`${BASE}/oauth2/userinfo`, { headers: { authorization: `Bearer ${token}`, "x-forwarded-for": uniqueIp() } }));

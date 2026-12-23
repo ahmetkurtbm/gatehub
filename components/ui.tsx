@@ -28,6 +28,30 @@ export function Field({ label, hint, ...props }: FieldProps) {
   );
 }
 
+type SelectFieldProps = ComponentProps<"select"> & { label: string; hint?: string };
+
+export function SelectField({ label, hint, children, ...props }: SelectFieldProps) {
+  return (
+    <label className="field">
+      {label}
+      <select {...props} className="input">{children}</select>
+      {hint && <small>{hint}</small>}
+    </label>
+  );
+}
+
+type TextAreaFieldProps = ComponentProps<"textarea"> & { label: string; hint?: string };
+
+export function TextAreaField({ label, hint, ...props }: TextAreaFieldProps) {
+  return (
+    <label className="field">
+      {label}
+      <textarea {...props} className="input" />
+      {hint && <small>{hint}</small>}
+    </label>
+  );
+}
+
 type CardProps = {
   id?: string;
   title: string;

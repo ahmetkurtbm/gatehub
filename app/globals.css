@@ -35,6 +35,12 @@ time, .tabular { font-variant-numeric: tabular-nums; }
 .secret { display: grid; gap: 6px; padding: 14px; border: 1px solid var(--green); border-radius: var(--radius); font-size: 14px; }
 .secret small { color: var(--text-muted); font-size: 13px; }
 
+/* Siteler */
+.brand-logo { width: auto; max-width: 140px; height: 32px; border-radius: 6px; object-fit: contain; }
+.site-logo { width: 40px; height: 40px; flex: none; border: 1px solid var(--line); border-radius: var(--radius); object-fit: contain; background: var(--surface); }
+.site-logo-empty { display: grid; place-items: center; background: var(--site-color, var(--green)); border: 0; color: #fff; font-weight: 700; }
+.member-form { display: grid; grid-template-columns: minmax(0, 1fr) 160px auto; align-items: end; gap: 12px; margin-bottom: 20px; }
+
 /* Hesap */
 .notice + .rows { margin-top: 16px; }
 .two-columns { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; gap: 20px; }
@@ -51,7 +57,7 @@ time, .tabular { font-variant-numeric: tabular-nums; }
 }
 @media (max-width: 640px) {
   .auth-card { padding: 24px 20px; }
-  .two-columns, .filters { grid-template-columns: minmax(0, 1fr); }
+  .two-columns, .filters, .member-form { grid-template-columns: minmax(0, 1fr); }
 }
 @media (prefers-reduced-motion: reduce) {
   * { transition: none !important; }

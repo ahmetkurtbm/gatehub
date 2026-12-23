@@ -1,21 +1,31 @@
 import Link from "next/link";
-import type { ReactNode } from "react";
+import type { CSSProperties, ReactNode } from "react";
 import { Brand } from "@/components/brand";
+import { logoUrl, type Site } from "@/lib/sites";
 
-type AuthCardProps = { title: string; description: string; backToLogin?: boolean; children: ReactNode };
+type AuthCardProps = { title: string; description: string; site?: Site | null; backToLogin?: boolean; children?: ReactNode };
 
-/** Giriş, parola sıfırlama, iki adımlı doğrulama ve izin ekranlarının ortak kutusu. */
-export function AuthCard({ title, description, backToLogin = false, children }: AuthCardProps) {
+/** Sitenin rengi yeşilin yerine geçer; koyu tonu aynı renkten türetilir. */
+function siteColors(color: string | null | undefined) {
+  if (!color) return undefined;
+  const dark = `color-mix(in srgb, ${color} 80%, black)`;
+  return { "--green": color, "--green-dark": dark, "--green-soft": `color-mix(in srgb, ${color} 12%, white)` } as CSSProperties;
+}
+
+/** Giriş, parola sıfırlama, iki adımlı doğrulama ve izin ekranlarının ortak kutusu. Site verilirse onun adı, logosu ve rengi görünür. */
+export function AuthCard({ title, description, site, backToLogin = false, children }: AuthCardProps) {
   return (
-    <main className="auth-page">
+    <main className="auth-page" style={siteColors(site?.color)}>
       <section className="auth-card">
-        <Brand />
+        <Brand site={site ? { name: site.name, logo: logoUrl(site) } : undefined} />
         <header>
           <h1>{title}</h1>
           <p>{description}</p>
         </header>
-        <div className="auth-body">{children}</div>
-        {backToLogin && <Link className="auth-link" href="/login">Giriş ekranına dön</Link>}
+        {children && <div className="auth-body">{children}</div>}
+        {backToLogin && (site
+          ? <a className="auth-link" href={site.url}>{site.name} sitesine dön</a>
+          : <Link className="auth-link" href="/login">Giriş ekranına dön</Link>)}
       </section>
     </main>
   );

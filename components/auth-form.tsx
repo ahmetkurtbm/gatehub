@@ -155,7 +155,7 @@ export function AuthForm({ socialProviders, demo }: { socialProviders: SocialPro
           {loading ? "Lütfen bekle…" : isLogin ? "Giriş yap" : "Hesap oluştur"}
         </Button>
         {isLogin && !demo && <Button full disabled={loading} onClick={sendCode}>Parolasız gir: e-postama kod gönder</Button>}
-        {isLogin && <Link className="auth-link" href="/forgot-password">Parolamı unuttum</Link>}
+        {isLogin && <Link className="auth-link" href={isOAuthFlow ? `/forgot-password?client_id=${encodeURIComponent(searchParams.get("client_id") ?? "")}` : "/forgot-password"}>Parolamı unuttum</Link>}
         {!isLogin && !demo && (
           <Button variant="text" disabled={loading || !email} onClick={resendVerification}>Doğrulama e-postasını tekrar gönder</Button>
         )}

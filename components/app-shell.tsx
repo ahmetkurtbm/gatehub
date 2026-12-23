@@ -1,15 +1,16 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
-import { AppWindow, ShieldCheck, UsersRound } from "lucide-react";
+import { AppWindow, Globe, ShieldCheck, UsersRound } from "lucide-react";
 import { Brand } from "@/components/brand";
 import { SignOutButton } from "@/components/sign-out-button";
 
-type Page = "apps" | "account" | "admin";
+type Page = "sites" | "apps" | "account" | "admin";
 
 type AppShellProps = { current: Page; name: string; email: string; isAdmin: boolean; children: ReactNode };
 
 const links = [
-  { page: "apps", href: "/dashboard", label: "Uygulamalar", icon: AppWindow, adminOnly: false },
+  { page: "sites", href: "/sites", label: "Siteler", icon: Globe, adminOnly: true },
+  { page: "apps", href: "/dashboard", label: "Uygulamalar", icon: AppWindow, adminOnly: true },
   { page: "account", href: "/account", label: "Hesap ve güvenlik", icon: ShieldCheck, adminOnly: false },
   { page: "admin", href: "/admin", label: "Yönetim", icon: UsersRound, adminOnly: true },
 ] as const;
